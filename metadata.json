@@ -1,0 +1,6 @@
+{
+  "name": "Aeri.Store - Electronics & Smart Gadgets",
+  "description": "Specialized boutique e-commerce shop for smart home appliances, gadgets, audio devices, ambient lighting, and electronic accessories.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

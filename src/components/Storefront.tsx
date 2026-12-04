@@ -1,0 +1,1982 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Product, ProductReview, Category, Brand, StoreSettings } from '../types';
+import {
+  Star,
+  ShoppingBag,
+  Eye,
+  Check,
+  ArrowRight,
+  Filter,
+  Sparkles,
+  X,
+  Truck,
+  Package,
+  Clock,
+  Zap,
+  ChevronLeft,
+  ChevronRight,
+  MessageSquare,
+  Scale,
+  Heart,
+  ZoomIn,
+  PenLine,
+  CheckCircle2,
+  Share2,
+  Tag,
+} from 'lucide-react';
+import { formatCurrency } from '../utils/currency';
+import { lockBodyScroll } from '../utils/scrollLock';
+import { trackMetaViewContent } from '../utils/metaPixel';
+import { getBrandDefinition, getMergedBrands, BrandLogoMark } from '../data/brands';
+import { StoreInfoSection } from './StorePoliciesPage';
+import { AeriStoreLogo } from './AeriStoreLogo';
+import { CompareProductsModal } from './CompareProductsModal';
+import { ReviewRatingsChart } from './ReviewRatingsChart';
+import { WriteReviewModal } from './WriteReviewModal';
+import { submitProductReview } from '../services/storeService';
+import heroBannerImg from '../assets/images/hero_aeri_store_1795574642493.jpg';
+
+interface StorefrontProps {
+  products: Product[];
+  categories: Category[];
+  brands?: Brand[];
+  reviews?: ProductReview[];
+  currentUserName?: string;
+  settings: StoreSettings;
+  loading: boolean;
+  categoriesLoading: boolean;
+  searchQuery: string;
+  onClearSearch?: () => void;
+  selectedCategory: string;
+  setSelectedCategory: (cat: string) => void;
+  selectedBrand: string;
+  setSelectedBrand: (brand: string) => void;
+  onAddToCart: (product: Product, quantity?: number, selectedVariant?: string) => void;
+  onBuyNow: (product: Product, quantity?: number, selectedVariant?: string) => void;
+  onSubmitReview?: (input: {
+    productId: string;
+    reviewerName: string;
+    rating: number;
+    comment: string;
+  }) => Promise<ProductReview>;
+  onOpenPolicy?: (section: StoreInfoSection) => void;
+  externalSelectedProduct?: Product | null;
+  onClearExternalSelectedProduct?: () => void;
+  wishlistIds?: string[];
+  onToggleWishlist?: (productId: string) => void;
+}
+
+const isSafeImageUrl = (url: string): boolean => {
+  const trimmed = url.trim();
+  return (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/') ||
+    /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(trimmed)
+  );
+};
+
+const ProductImageBox: React.FC<{
+  src: string;
+  alt: string;
+  outOfStock?: boolean;
+  className?: string;
+  disableGroupScale?: boolean;
+  style?: React.CSSProperties;
+}> = ({ src, alt, outOfStock, className = '', disableGroupScale = false, style }) => {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || !isSafeImageUrl(src) || failed) {
+    return (
+      <div
+        className={`w-full h-full bg-gradient-to-br from-slate-100 via-indigo-50 to-slate-200 flex flex-col items-center justify-center p-4 text-slate-400 ${className}`}
+      >
+        <Package className="w-8 h-8 text-indigo-300 mb-1.5" />
+        <span className="text-[11px] font-semibold text-slate-500 text-center line-clamp-2">
+          {alt}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      style={style}
+      className={`w-full h-full object-cover ${
+        disableGroupScale
+          ? 'transition-transform duration-150 ease-out will-change-transform'
+          : 'group-hover:scale-105 transition duration-500'
+      } ${outOfStock ? 'opacity-60 grayscale' : ''} ${className}`}
+    />
+  );
+};
+
+const HoverZoomCardMedia: React.FC<{
+  src: string;
+  alt: string;
+  outOfStock?: boolean;
+  children?: React.ReactNode;
+}> = ({ src, alt, outOfStock, children }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState<{ x: number; y: number }>({ x: 50, y: 50 });
+
+  const updateOriginFromPointer = (clientX: number, clientY: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100));
+    const y = Math.min(100, Math.max(0, ((clientY - rect.top) / rect.height) * 100));
+    setZoomOrigin({ x, y });
+  };
+
+  const handlePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    if ((e.target as HTMLElement)?.closest('button')) return;
+    updateOriginFromPointer(e.clientX, e.clientY);
+    setIsZoomed(true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    if ((e.target as HTMLElement)?.closest('button')) {
+      if (isZoomed) setIsZoomed(false);
+      return;
+    }
+    updateOriginFromPointer(e.clientX, e.clientY);
+    if (!isZoomed) setIsZoomed(true);
+  };
+
+  const handlePointerLeave = () => {
+    setIsZoomed(false);
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      onPointerEnter={handlePointerEnter}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className="relative aspect-4/3 bg-slate-100 overflow-hidden rounded-xl mb-3 sm:cursor-zoom-in"
+    >
+      <ProductImageBox
+        src={src}
+        alt={alt}
+        outOfStock={outOfStock}
+        disableGroupScale
+        style={{
+          transform: isZoomed ? 'scale(1.85)' : 'scale(1)',
+          transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
+        }}
+      />
+
+      {children}
+
+      <div
+        className={`hidden sm:flex items-center gap-1 pointer-events-none absolute bottom-2 left-2 z-10 px-2 py-1 rounded-lg bg-slate-900/70 text-white text-[10px] font-semibold transition-opacity duration-150 ${
+          isZoomed ? 'opacity-0' : 'opacity-0 group-hover:opacity-100'
+        }`}
+      >
+        <ZoomIn className="w-3 h-3" />
+        <span>Hover to zoom</span>
+      </div>
+
+      <span className="hidden sm:inline-flex items-center gap-1 pointer-events-none absolute bottom-2 right-2 z-10 bg-white/95 text-slate-900 px-2.5 py-1.5 rounded-lg text-[11px] font-bold shadow-sm border border-slate-200 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+        <Eye className="w-3 h-3 text-indigo-600" />
+        <span>Quick View</span>
+      </span>
+    </div>
+  );
+};
+
+export const Storefront: React.FC<StorefrontProps> = ({
+  products,
+  categories,
+  brands = [],
+  reviews = [],
+  currentUserName = '',
+  settings,
+  loading,
+  categoriesLoading,
+  searchQuery,
+  onClearSearch,
+  selectedCategory,
+  setSelectedCategory,
+  selectedBrand,
+  setSelectedBrand,
+  onAddToCart,
+  onBuyNow,
+  onSubmitReview,
+  onOpenPolicy,
+  externalSelectedProduct,
+  onClearExternalSelectedProduct,
+  wishlistIds = [],
+  onToggleWishlist,
+}) => {
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedVariant, setSelectedVariant] = useState<string>('');
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
+  const [modalQuantity, setModalQuantity] = useState<number>(1);
+  const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'rating'>('featured');
+  const [onlyDeals, setOnlyDeals] = useState(false);
+  const [onlyInStock, setOnlyInStock] = useState(false);
+  const [addedAnimationId, setAddedAnimationId] = useState<string | null>(null);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [isReviewModalOpen, setIsReviewModalOpen] = useState<boolean>(false);
+  const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
+  const [reviewStarFilter, setReviewStarFilter] = useState<number | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [isCompareOpen, setIsCompareOpen] = useState<boolean>(false);
+  const [compareNotice, setCompareNotice] = useState<string | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const compareNoticeTimeoutRef = useRef<number | null>(null);
+  const deepLinkedHandledRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!externalSelectedProduct) return;
+    setSelectedProduct(externalSelectedProduct);
+    setModalQuantity(1);
+    setActiveImageIndex(0);
+    onClearExternalSelectedProduct?.();
+  }, [externalSelectedProduct, onClearExternalSelectedProduct]);
+
+  useEffect(() => {
+    if (!selectedProduct) return;
+    return lockBodyScroll();
+  }, [selectedProduct]);
+
+  useEffect(() => {
+    if (!selectedProduct) {
+      setIsReviewModalOpen(false);
+      setSelectedVariant('');
+      setShareCopied(false);
+      return;
+    }
+    setIsReviewModalOpen(false);
+    setReviewSuccess(false);
+    setReviewStarFilter(null);
+    setShareCopied(false);
+    setSelectedVariant(
+      selectedProduct.variants && selectedProduct.variants.length > 0
+        ? selectedProduct.variants[0]
+        : ''
+    );
+    trackMetaViewContent(selectedProduct);
+  }, [selectedProduct?.id]);
+
+  // Only show active products on the public storefront
+  const visibleProducts = products.filter((p) => p.active !== false);
+
+  // Open Quick View automatically if URL contains ?product=<id> or #product-<id>
+  useEffect(() => {
+    if (deepLinkedHandledRef.current || visibleProducts.length === 0 || typeof window === 'undefined') {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const paramId = params.get('product')?.trim();
+    const hashId = window.location.hash.startsWith('#product-')
+      ? window.location.hash.slice('#product-'.length).trim()
+      : '';
+    const targetId = paramId || hashId;
+    if (!targetId) {
+      deepLinkedHandledRef.current = true;
+      return;
+    }
+    const found = visibleProducts.find((p) => p.id === targetId || p.slug === targetId);
+    if (found) {
+      deepLinkedHandledRef.current = true;
+      setSelectedProduct(found);
+      setModalQuantity(1);
+      setActiveImageIndex(0);
+    }
+  }, [visibleProducts]);
+
+  const activeSelectedProduct = selectedProduct
+    ? visibleProducts.find((p) => p.id === selectedProduct.id) || selectedProduct
+    : null;
+  const selectedProductReviews = activeSelectedProduct
+    ? reviews.filter((r) => r.productId === activeSelectedProduct.id)
+    : [];
+  const displayedProductReviews =
+    reviewStarFilter === null
+      ? selectedProductReviews
+      : selectedProductReviews.filter(
+          (r) => Math.min(5, Math.max(1, Math.round(Number(r.rating || 0)))) === reviewStarFilter
+        );
+  const compareProducts = compareIds
+    .map((id) => visibleProducts.find((p) => p.id === id))
+    .filter((p): p is Product => Boolean(p));
+  const mergedBrands = getMergedBrands(settings.customBrands || [], visibleProducts, brands);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const isSearching = normalizedSearch.length > 0;
+
+  const filteredProducts = visibleProducts.filter((p) => {
+    const matchesCategory =
+      selectedCategory === 'all' ||
+      p.category.trim().toLowerCase() === selectedCategory.trim().toLowerCase();
+    const matchesBrand =
+      selectedBrand === 'all' ||
+      (p.brand || '').trim().toLowerCase() === selectedBrand.trim().toLowerCase();
+    const matchesSearch =
+      normalizedSearch === '' ||
+      p.name.toLowerCase().includes(normalizedSearch) ||
+      p.category.toLowerCase().includes(normalizedSearch) ||
+      (p.brand || '').toLowerCase().includes(normalizedSearch) ||
+      p.description.toLowerCase().includes(normalizedSearch) ||
+      (Array.isArray(p.tags) &&
+        p.tags.some((t) => t.toLowerCase().includes(normalizedSearch)));
+    const matchesDeals =
+      !onlyDeals || Boolean(p.originalPrice && Number(p.originalPrice) > Number(p.price));
+    const matchesInStock = !onlyInStock || p.stock > 0;
+    return matchesCategory && matchesBrand && matchesSearch && matchesDeals && matchesInStock;
+  });
+
+  const sortedProducts = [...filteredProducts].sort((a, b) => {
+    if (sortBy === 'price-asc') {
+      if (a.price !== b.price) return a.price - b.price;
+      return b.rating - a.rating;
+    }
+    if (sortBy === 'price-desc') {
+      if (b.price !== a.price) return b.price - a.price;
+      return b.rating - a.rating;
+    }
+    if (sortBy === 'rating') {
+      if (b.rating !== a.rating) return b.rating - a.rating;
+      return b.reviewsCount - a.reviewsCount;
+    }
+    return (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
+  });
+
+  const popularPick =
+    [...visibleProducts].sort((a, b) => {
+      if (b.rating !== a.rating) return b.rating - a.rating;
+      if (b.reviewsCount !== a.reviewsCount) return b.reviewsCount - a.reviewsCount;
+      const stockDiff = (b.stock > 0 ? 1 : 0) - (a.stock > 0 ? 1 : 0);
+      if (stockDiff !== 0) return stockDiff;
+      const featDiff = (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
+      if (featDiff !== 0) return featDiff;
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    })[0] || null;
+
+  const handleQuickAdd = (p: Product, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (p.stock <= 0) return;
+    onAddToCart(p, 1, p.variants?.[0]);
+    setAddedAnimationId(p.id);
+    setTimeout(() => setAddedAnimationId(null), 1500);
+  };
+
+  const handleQuickBuyNow = (p: Product, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (p.stock <= 0) return;
+    onBuyNow(p, 1, p.variants?.[0]);
+  };
+
+  const scrollToCatalog = () => {
+    const el = document.getElementById('catalog');
+    if (!el) return;
+    const header = document.querySelector('header');
+    const headerHeight = header ? header.getBoundingClientRect().height : 96;
+    const targetTop = Math.max(
+      0,
+      el.getBoundingClientRect().top + window.scrollY - headerHeight - 16
+    );
+    window.scrollTo({ top: targetTop, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (compareNoticeTimeoutRef.current) {
+        window.clearTimeout(compareNoticeTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const showCompareNotice = (message: string) => {
+    setCompareNotice(message);
+    if (compareNoticeTimeoutRef.current) {
+      window.clearTimeout(compareNoticeTimeoutRef.current);
+    }
+    compareNoticeTimeoutRef.current = window.setTimeout(() => {
+      setCompareNotice(null);
+    }, 2600);
+  };
+
+  const handleToggleCompare = (product: Product, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setCompareIds((prev) => {
+      if (prev.includes(product.id)) {
+        return prev.filter((id) => id !== product.id);
+      }
+      if (prev.length >= 4) {
+        showCompareNotice('You can compare up to 4 products at once.');
+        return prev;
+      }
+      return [...prev, product.id];
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-16 font-sans text-slate-900">
+      {/* ================================================================= */}
+      {/* SECTION 1: DARAZ-STYLE HERO BANNER (Shown when not actively searching) */}
+      {/* ================================================================= */}
+      {!isSearching && (
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Primary Hero Campaign Banner */}
+          <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch">
+            <div className="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between">
+              <div>
+                <div className="mb-3">
+                  <AeriStoreLogo
+                    variant="home"
+                    logoUrl={settings.logo}
+                    storeName={settings.storeName}
+                  />
+                </div>
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 leading-tight tracking-tight text-balance">
+                  Smart Tech &amp; <span className="text-indigo-600">Home Essentials</span>
+                </h1>
+                <p className="text-slate-500 text-xs sm:text-sm mt-3 leading-relaxed">
+                  {settings.storeTagline}. Order directly online with fast Cash on Delivery across
+                  your city.
+                </p>
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory('all');
+                    setSelectedBrand('all');
+                    requestAnimationFrame(() => scrollToCatalog());
+                  }}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-6 py-3.5 rounded-xl transition shadow-md shadow-indigo-600/20 flex items-center gap-2 whitespace-nowrap"
+                >
+                  <span>Shop All Products</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                  <Truck className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Cash on Delivery</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="md:col-span-6 relative min-h-[210px] sm:min-h-[260px] bg-indigo-50">
+              {!heroImgFailed ? (
+                <img
+                  src={heroBannerImg}
+                  alt="Aeri Store smart electronics and accessories collection"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full bg-white flex items-center justify-center p-6 border-t md:border-t-0 md:border-l border-slate-100">
+                  <AeriStoreLogo variant="home" />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Side Highlights: COD & Popular Pick */}
+          <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+            {/* Popular Pick Card (Never Infinite Loading) */}
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 flex flex-col justify-between shadow-xs">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">
+                  Popular Pick
+                </span>
+                <Sparkles className="w-4 h-4 text-indigo-500" />
+              </div>
+
+              {loading ? (
+                <div className="space-y-2.5 animate-pulse">
+                  <div className="h-24 bg-slate-100 rounded-2xl" />
+                  <div className="h-3.5 bg-slate-100 rounded w-2/3" />
+                </div>
+              ) : popularPick ? (
+                <div
+                  onClick={() => {
+                    setSelectedProduct(popularPick);
+                    setModalQuantity(1);
+                    setActiveImageIndex(0);
+                  }}
+                  className="cursor-pointer group flex items-center gap-3.5"
+                >
+                  <div className="w-20 h-20 rounded-2xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
+                    <ProductImageBox
+                      src={popularPick.images?.[0] || popularPick.image}
+                      alt={popularPick.name}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-slate-900 line-clamp-2 group-hover:text-indigo-600 transition">
+                      {popularPick.name}
+                    </p>
+                    <p className="text-sm font-black text-indigo-600 mt-1 tabular-nums">
+                      {formatCurrency(popularPick.price)}
+                    </p>
+                    <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                      <span>
+                        {popularPick.stock > 0 ? `${popularPick.stock} in stock` : 'Out of Stock'}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold tabular-nums">
+                        <Star
+                          className={`w-3 h-3 ${
+                            popularPick.reviewsCount > 0
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-slate-300'
+                          }`}
+                        />
+                        <span>
+                          {popularPick.reviewsCount > 0
+                            ? `${popularPick.rating.toFixed(1)} (${popularPick.reviewsCount})`
+                            : '0.0'}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 py-2 text-slate-500">
+                  <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <Clock className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-slate-800">No popular picks yet</p>
+                    <p className="text-[11px] text-slate-500">
+                      Featured items will appear here soon.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Delivery & COD Promise Card */}
+            <div className="bg-indigo-600 rounded-3xl p-5 text-white flex flex-col justify-between shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-100">
+                  Cash on Delivery
+                </span>
+                <Truck className="w-4 h-4 text-indigo-100" />
+              </div>
+              <div className="mt-2 space-y-2">
+                <div>
+                  <p className="text-lg font-black tracking-tight">
+                    {settings.shipping.estimatedDeliveryTime}
+                  </p>
+                  <p className="text-xs text-indigo-100 mt-1">
+                    Rs. {settings.shipping.baseShippingFee} fee &middot; Free over{' '}
+                    <span className="font-bold text-white tabular-nums">
+                      {formatCurrency(settings.shipping.freeShippingThreshold)}
+                    </span>
+                  </p>
+                </div>
+                {onOpenPolicy && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-semibold text-indigo-100">
+                    <button
+                      type="button"
+                      onClick={() => onOpenPolicy('shipping')}
+                      className="underline underline-offset-2 hover:text-white transition"
+                    >
+                      Shipping Policy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPolicy('returns')}
+                      className="underline underline-offset-2 hover:text-white transition"
+                    >
+                      7-Day Warranty
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPolicy('faq')}
+                      className="underline underline-offset-2 hover:text-white transition"
+                    >
+                      FAQ
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      )}
+
+      {/* ================================================================= */}
+      {/* SECTION 2: SHOP BY BRANDS (COMPACT, JUST ABOVE CATEGORIES)        */}
+      {/* ================================================================= */}
+      {!isSearching && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-0 pb-4">
+          <div className="bg-white rounded-3xl border border-slate-200 p-3 sm:p-3.5 shadow-xs">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                  Shop by Brands
+                </h2>
+                {selectedBrand !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBrand('all')}
+                    className="text-[11px] font-bold text-indigo-600 hover:underline"
+                  >
+                    Show All
+                  </button>
+                )}
+              </div>
+              <span className="text-xs text-slate-500 font-medium tabular-nums">
+                {mergedBrands.length} {mergedBrands.length === 1 ? 'brand' : 'brands'}
+              </span>
+            </div>
+
+            <div className="flex items-stretch gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+              <button
+                type="button"
+                onClick={() => setSelectedBrand('all')}
+                className={`w-[70px] sm:w-[76px] shrink-0 px-1.5 py-1.5 rounded-xl border transition flex flex-col items-center justify-center gap-1 text-center ${
+                  selectedBrand === 'all'
+                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-12 h-12 rounded-2xl text-xs font-black flex items-center justify-center shrink-0 ${
+                    selectedBrand === 'all'
+                      ? 'bg-white text-indigo-700'
+                      : 'bg-white border border-slate-200 text-slate-700'
+                  }`}
+                >
+                  ALL
+                </span>
+                <span className="text-[11px] font-bold leading-tight line-clamp-1">
+                  All Brands
+                </span>
+              </button>
+
+              {mergedBrands.map((brand) => {
+                const isSelected = selectedBrand.toLowerCase() === brand.name.toLowerCase();
+                return (
+                  <button
+                    key={brand.name}
+                    type="button"
+                    onClick={() => {
+                      const next = isSelected ? 'all' : brand.name;
+                      setSelectedBrand(next);
+                      if (next !== 'all') {
+                        setTimeout(scrollToCatalog, 50);
+                      }
+                    }}
+                    className={`w-[70px] sm:w-[76px] shrink-0 px-1.5 py-1.5 rounded-xl border transition flex flex-col items-center justify-center gap-1 text-center ${
+                      isSelected
+                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                        : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-white hover:border-indigo-300'
+                    }`}
+                  >
+                    <BrandLogoMark
+                      brandName={brand.name}
+                      logoUrl={brand.logo}
+                      active={isSelected}
+                      size="lg"
+                      shape="rounded"
+                      className="w-12 h-12"
+                    />
+                    <span className="text-[11px] font-bold leading-tight line-clamp-1 w-full">
+                      {brand.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ================================================================= */}
+      {/* SECTION 3: DARAZ-STYLE CATEGORIES ROW                             */}
+      {/* ================================================================= */}
+      <section
+        className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 ${
+          isSearching ? 'pt-5' : 'pt-0'
+        }`}
+      >
+        <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900">Categories</h2>
+            {!categoriesLoading && (
+              <span className="text-xs text-slate-500 font-medium tabular-nums">
+                {categories.length} {categories.length === 1 ? 'category' : 'categories'}
+              </span>
+            )}
+          </div>
+
+          {categoriesLoading ? (
+            <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="h-10 w-28 bg-slate-100 rounded-xl animate-pulse shrink-0"
+                />
+              ))}
+            </div>
+          ) : categories.length === 0 ? (
+            <div className="py-3 px-4 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-between gap-3">
+              <p className="text-xs font-semibold text-slate-600">No categories yet</p>
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('all')}
+                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 whitespace-nowrap"
+              >
+                View All Products
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2.5 overflow-x-auto pb-1 scrollbar-none">
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('all')}
+                className={`px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition shrink-0 ${
+                  selectedCategory === 'all'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                All Products ({visibleProducts.length})
+              </button>
+
+              {categories.map((cat) => {
+                const count = visibleProducts.filter(
+                  (p) => p.category.toLowerCase() === cat.name.toLowerCase()
+                ).length;
+                const isSelected = selectedCategory.toLowerCase() === cat.name.toLowerCase();
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat.name)}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition shrink-0 flex items-center gap-2 ${
+                      isSelected
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <span>{cat.name}</span>
+                    <span
+                      className={`text-[10px] tabular-nums ${
+                        isSelected ? 'text-indigo-100' : 'text-slate-500'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* SECTION 3: ALL PRODUCTS GRID                                      */}
+      {/* ================================================================= */}
+      <main id="catalog" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-28 sm:scroll-mt-32">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-black text-slate-900">
+                {selectedCategory === 'all' ? 'All Products' : selectedCategory}
+              </h2>
+              {selectedBrand !== 'all' && (
+                <span className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold px-2.5 py-0.5 rounded-lg">
+                  <span>{selectedBrand}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBrand('all')}
+                    aria-label={`Clear ${selectedBrand} filter`}
+                    className="hover:text-indigo-900"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+              {sortedProducts.length} {sortedProducts.length === 1 ? 'product' : 'products'} available
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setOnlyDeals((prev) => !prev)}
+              aria-pressed={onlyDeals}
+              className={`inline-flex items-center gap-1.5 text-xs font-bold rounded-xl px-3 py-2 border transition cursor-pointer ${
+                onlyDeals
+                  ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                  : 'bg-white border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600'
+              }`}
+            >
+              <Tag className="w-3.5 h-3.5 shrink-0" />
+              <span>On Sale</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setOnlyInStock((prev) => !prev)}
+              aria-pressed={onlyInStock}
+              className={`inline-flex items-center gap-1.5 text-xs font-bold rounded-xl px-3 py-2 border transition cursor-pointer ${
+                onlyInStock
+                  ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                  : 'bg-white border-slate-200 text-slate-700 hover:border-emerald-300 hover:text-emerald-700'
+              }`}
+            >
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span>In Stock Only</span>
+            </button>
+
+            <select
+              value={selectedBrand}
+              onChange={(e) => setSelectedBrand(e.target.value)}
+              aria-label="Filter by brand"
+              className="bg-white text-slate-800 text-xs font-bold rounded-xl px-3.5 py-2 border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-100 cursor-pointer"
+            >
+              <option value="all">All Brands</option>
+              {mergedBrands.map((brand) => (
+                <option key={brand.name} value={brand.name}>
+                  Brand: {brand.name}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center gap-2">
+              <Filter className="w-4 h-4 text-slate-400" />
+              <label
+                htmlFor="storefront-sort-select"
+                className="text-xs text-slate-500 font-semibold hidden sm:inline"
+              >
+                Sort:
+              </label>
+              <select
+                id="storefront-sort-select"
+                value={sortBy}
+                onChange={(e) =>
+                  setSortBy(
+                    e.target.value as 'featured' | 'price-asc' | 'price-desc' | 'rating'
+                  )
+                }
+                aria-label="Sort products"
+                className="bg-white text-slate-800 text-xs font-bold rounded-xl px-3.5 py-2 border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer"
+              >
+                <option value="featured">Featured First</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+                <option value="rating">Highest Average Rating</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {isSearching && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 bg-indigo-50 border border-indigo-200 px-4 py-3 rounded-2xl text-xs text-indigo-900 font-medium">
+            <span>
+              Showing results for: <strong className="font-bold">"{searchQuery.trim()}"</strong> (
+              {sortedProducts.length} {sortedProducts.length === 1 ? 'item' : 'items'})
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              {selectedBrand !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedBrand('all')}
+                  className="text-indigo-600 font-bold hover:underline"
+                >
+                  All Brands
+                </button>
+              )}
+              {selectedCategory !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className="text-indigo-600 font-bold hover:underline"
+                >
+                  All Categories
+                </button>
+              )}
+              {onClearSearch && (
+                <button
+                  type="button"
+                  onClick={onClearSearch}
+                  className="inline-flex items-center gap-1 bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-700 font-bold px-3 py-1.5 rounded-xl transition"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Clear Search</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="grid grid-cols-1 min-[460px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="bg-white rounded-2xl border border-slate-200 h-72 sm:h-80 animate-pulse p-3 sm:p-4"
+              >
+                <div className="bg-slate-200 aspect-4/3 rounded-xl mb-3" />
+                <div className="bg-slate-200 h-4 w-3/4 rounded mb-2" />
+                <div className="bg-slate-100 h-3 w-1/2 rounded" />
+              </div>
+            ))}
+          </div>
+        ) : visibleProducts.length === 0 ? (
+          /* Clean Coming Soon State + Card Layout Preview */
+          <div className="space-y-6">
+            <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 text-center shadow-xs">
+              <div className="w-16 h-16 bg-indigo-50 border border-indigo-100 rounded-2xl flex items-center justify-center mx-auto mb-4 text-indigo-600">
+                <Clock className="w-8 h-8" />
+              </div>
+              <span className="text-[11px] font-bold uppercase tracking-widest text-indigo-600 block mb-1">
+                {settings.storeName}
+              </span>
+              <h3 className="text-xl sm:text-2xl font-black text-slate-900 mb-2">
+                Coming Soon
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
+                Our catalog is being stocked with fresh smart home gadgets and electronics. New
+                products will appear right here with Cash on Delivery.
+              </p>
+            </div>
+          </div>
+        ) : sortedProducts.length === 0 ? (
+          <div className="bg-white rounded-3xl p-8 sm:p-10 text-center border border-slate-200 max-w-md mx-auto my-8 shadow-xs">
+            <div className="w-14 h-14 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3 text-slate-400">
+              <ShoppingBag className="w-7 h-7" />
+            </div>
+            <h3 className="text-base font-bold text-slate-900 mb-1">
+              {isSearching
+                ? `No products found for '${searchQuery.trim()}'`
+                : 'No matching products'}
+            </h3>
+            <p className="text-xs text-slate-500 mb-5">
+              {isSearching && (selectedCategory !== 'all' || selectedBrand !== 'all')
+                ? 'No matches for current filters. Try clearing search or viewing all brands and categories.'
+                : isSearching
+                ? 'Try a different product name, brand, category, or clear your search.'
+                : 'Try adjusting your brand or category filter.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {isSearching && onClearSearch && (
+                <button
+                  type="button"
+                  onClick={onClearSearch}
+                  className="bg-indigo-600 text-white text-xs font-bold px-5 py-2.5 rounded-xl hover:bg-indigo-700 transition inline-flex items-center gap-1.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Clear Search</span>
+                </button>
+              )}
+              {selectedBrand !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedBrand('all')}
+                  className={`text-xs font-bold px-5 py-2.5 rounded-xl transition ${
+                    isSearching
+                      ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                  }`}
+                >
+                  Show All Brands
+                </button>
+              )}
+              {selectedCategory !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className={`text-xs font-bold px-5 py-2.5 rounded-xl transition ${
+                    isSearching || selectedBrand !== 'all'
+                      ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                  }`}
+                >
+                  Show All Categories
+                </button>
+              )}
+              {(onlyDeals || onlyInStock) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOnlyDeals(false);
+                    setOnlyInStock(false);
+                  }}
+                  className="bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-bold px-5 py-2.5 rounded-xl transition"
+                >
+                  Reset Quick Filters
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* Responsive Daraz-Style Product Grid (Mobile 360px 1-col -> 2-col -> 3-col -> 4-col Desktop) */
+          <div className="grid grid-cols-1 min-[460px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            {sortedProducts.map((product) => {
+              const outOfStock = product.stock <= 0;
+              const isCompared = compareIds.includes(product.id);
+              const isWishlisted = wishlistIds.includes(product.id);
+              return (
+                <article
+                  key={product.id}
+                  onClick={() => {
+                    setSelectedProduct(product);
+                    setModalQuantity(1);
+                    setActiveImageIndex(0);
+                  }}
+                  className="group bg-white rounded-2xl border border-slate-200 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition duration-200 flex flex-col justify-between cursor-pointer overflow-hidden p-3 box-border w-full"
+                >
+                  <div>
+                    {/* Product Image (Hover-to-Zoom Inspection) */}
+                    <HoverZoomCardMedia
+                      src={product.images?.[0] || product.image}
+                      alt={product.name}
+                      outOfStock={outOfStock}
+                    >
+                      {onToggleWishlist && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleWishlist(product.id);
+                          }}
+                          aria-pressed={isWishlisted}
+                          aria-label={
+                            isWishlisted
+                              ? `Remove ${product.name} from wishlist`
+                              : `Save ${product.name} to wishlist`
+                          }
+                          title={isWishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
+                          className={`absolute top-2 left-2 z-20 w-8 h-8 rounded-full border shadow-xs flex items-center justify-center transition ${
+                            isWishlisted
+                              ? 'bg-white border-rose-200 text-rose-500'
+                              : 'bg-white/95 hover:bg-white border-slate-200 text-slate-600 hover:text-rose-500'
+                          }`}
+                        >
+                          <Heart
+                            className={`w-4 h-4 ${
+                              isWishlisted ? 'fill-rose-500 text-rose-500' : ''
+                            }`}
+                          />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleCompare(product, e)}
+                        aria-pressed={isCompared}
+                        aria-label={
+                          isCompared
+                            ? `Remove ${product.name} from comparison`
+                            : `Add ${product.name} to comparison`
+                        }
+                        title={isCompared ? 'Remove from compare' : 'Compare product'}
+                        className={`absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border shadow-xs transition whitespace-nowrap ${
+                          isCompared
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'bg-white/95 hover:bg-white border-slate-200 text-slate-700 hover:text-indigo-600'
+                        }`}
+                      >
+                        {isCompared ? (
+                          <Check className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Scale className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>{isCompared ? 'Comparing' : 'Compare'}</span>
+                      </button>
+
+                      {!outOfStock && product.stock <= 3 && (
+                        <span className="absolute bottom-2 left-2 sm:group-hover:hidden z-20 bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs tabular-nums">
+                          Only {product.stock} left
+                        </span>
+                      )}
+                    </HoverZoomCardMedia>
+
+                    {/* Product Info: Brand · Category · Rating, Name, Price, Stock */}
+                    <div className="pb-3">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
+                        <span className="font-semibold text-indigo-600 truncate">
+                          {product.category}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-amber-600 font-bold shrink-0 tabular-nums">
+                          <Star
+                            className={`w-3 h-3 ${
+                              product.reviewsCount > 0
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-slate-300'
+                            }`}
+                          />
+                          <span>
+                            {product.reviewsCount > 0 ? product.rating.toFixed(1) : '0.0'}
+                          </span>
+                          {product.reviewsCount > 0 && (
+                            <span className="text-slate-400 font-medium">
+                              ({product.reviewsCount})
+                            </span>
+                          )}
+                        </span>
+                      </div>
+
+                      {product.brand && (
+                        <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 truncate mb-0.5">
+                          {product.brand}
+                        </p>
+                      )}
+
+                      <h3 className="font-bold text-slate-900 text-xs sm:text-sm leading-snug line-clamp-2 min-h-[2.25rem] group-hover:text-indigo-600 transition">
+                        {product.name}
+                      </h3>
+
+                      <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
+                        <span className="text-sm sm:text-base font-black text-slate-900 tabular-nums">
+                          {formatCurrency(product.price)}
+                        </span>
+                        {product.originalPrice && product.originalPrice > product.price && (
+                          <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                            {formatCurrency(product.originalPrice)}
+                          </span>
+                        )}
+                      </div>
+
+                      <p
+                        className={`text-[11px] font-semibold mt-1 tabular-nums ${
+                          outOfStock
+                            ? 'text-rose-600'
+                            : product.stock <= 3
+                            ? 'text-rose-600'
+                            : 'text-emerald-700'
+                        }`}
+                      >
+                        {outOfStock
+                          ? 'Out of Stock'
+                          : product.stock <= 3
+                          ? `Only ${product.stock} left in stock`
+                          : `In Stock (${product.stock})`}
+                      </p>
+
+                      {product.variants && product.variants.length > 0 && (
+                        <p className="text-[10px] font-semibold text-indigo-600 mt-0.5 truncate">
+                          Options: {product.variants.slice(0, 3).join(', ')}
+                          {product.variants.length > 3 ? ` +${product.variants.length - 3}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Action Buttons: Add to Cart + Buy Now (Equal width, contained inside card) */}
+                  <div className="pt-2.5 border-t border-slate-100 flex gap-2 w-full box-border">
+                    <button
+                      type="button"
+                      disabled={outOfStock}
+                      onClick={(e) => handleQuickAdd(product, e)}
+                      className={`flex-1 min-w-0 overflow-hidden rounded-xl text-[13px] leading-none font-bold py-[10px] px-[6px] transition flex items-center justify-center gap-1 whitespace-nowrap ${
+                        outOfStock
+                          ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                          : addedAnimationId === product.id
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                      }`}
+                    >
+                      {outOfStock ? (
+                        <span>Sold Out</span>
+                      ) : addedAnimationId === product.id ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 shrink-0 hidden max-[459px]:inline-block xl:inline-block" />
+                          <span>Added</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingBag className="w-3.5 h-3.5 shrink-0 hidden max-[459px]:inline-block xl:inline-block" />
+                          <span>Add to Cart</span>
+                        </>
+                      )}
+                    </button>
+
+                    {!outOfStock && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleQuickBuyNow(product, e)}
+                        className="flex-1 min-w-0 overflow-hidden rounded-xl text-[13px] leading-none font-bold py-[10px] px-[6px] bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center justify-center gap-1 whitespace-nowrap shadow-xs"
+                      >
+                        <Zap className="w-3.5 h-3.5 shrink-0 hidden max-[459px]:inline-block xl:inline-block" />
+                        <span>Buy Now</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Product Quick View Modal */}
+      {activeSelectedProduct &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setSelectedProduct(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              overflowY: 'auto',
+              overscrollBehavior: 'contain',
+            }}
+            className="z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          >
+            <div
+              data-modal-scrollable="true"
+              onClick={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              style={{
+                maxHeight: '90vh',
+                overflowY: 'auto',
+                overscrollBehavior: 'contain',
+                WebkitOverflowScrolling: 'touch',
+              }}
+              className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl relative border border-slate-100 my-auto"
+            >
+            <button
+              type="button"
+              onClick={() => setSelectedProduct(null)}
+              className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition shadow-xs"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="grid grid-cols-1 md:grid-cols-2">
+              {(() => {
+                const modalImages =
+                  activeSelectedProduct.images && activeSelectedProduct.images.length > 0
+                    ? activeSelectedProduct.images
+                    : activeSelectedProduct.image
+                    ? [activeSelectedProduct.image]
+                    : [];
+                const safeIdx = Math.min(
+                  activeImageIndex,
+                  Math.max(0, modalImages.length - 1)
+                );
+                const mainSrc = modalImages[safeIdx] || activeSelectedProduct.image;
+                const hasMultiple = modalImages.length > 1;
+
+                return (
+                  <div className="bg-slate-100 flex flex-col justify-between overflow-hidden md:rounded-tl-3xl">
+                    <div
+                      onTouchStart={(e) => {
+                        const t = e.touches[0];
+                        touchStartRef.current = { x: t.clientX, y: t.clientY };
+                      }}
+                      onTouchEnd={(e) => {
+                        if (!touchStartRef.current || !hasMultiple) return;
+                        const t = e.changedTouches[0];
+                        const dx = t.clientX - touchStartRef.current.x;
+                        const dy = t.clientY - touchStartRef.current.y;
+                        touchStartRef.current = null;
+                        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+                          if (dx < 0) {
+                            setActiveImageIndex((prev) => (prev + 1) % modalImages.length);
+                          } else {
+                            setActiveImageIndex(
+                              (prev) => (prev - 1 + modalImages.length) % modalImages.length
+                            );
+                          }
+                        }
+                      }}
+                      className="aspect-square bg-slate-100 relative max-h-72 md:max-h-80 overflow-hidden select-none"
+                    >
+                      <ProductImageBox src={mainSrc} alt={activeSelectedProduct.name} />
+
+                      {hasMultiple && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveImageIndex(
+                                (prev) => (prev - 1 + modalImages.length) % modalImages.length
+                              )
+                            }
+                            aria-label="Previous product image"
+                            className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md flex items-center justify-center transition"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveImageIndex((prev) => (prev + 1) % modalImages.length)
+                            }
+                            aria-label="Next product image"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md flex items-center justify-center transition"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                          <span className="absolute bottom-2.5 right-2.5 bg-slate-900/75 text-white text-[11px] font-bold px-2.5 py-1 rounded-full tabular-nums">
+                            {safeIdx + 1} / {modalImages.length}
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {modalImages.length > 0 && (
+                      <div className="flex items-center gap-2 p-2.5 bg-slate-50 border-t border-slate-200 overflow-x-auto">
+                        {modalImages.map((imgUrl, idx) => {
+                          const isActiveThumb = idx === safeIdx;
+                          return (
+                            <button
+                              key={`${imgUrl}_${idx}`}
+                              type="button"
+                              onClick={() => setActiveImageIndex(idx)}
+                              aria-label={`View image ${idx + 1}`}
+                              className={`w-13 h-13 rounded-xl overflow-hidden border-2 shrink-0 bg-white transition ${
+                                isActiveThumb
+                                  ? 'border-indigo-600 ring-2 ring-indigo-200'
+                                  : 'border-slate-200 opacity-75 hover:opacity-100'
+                              }`}
+                            >
+                              <img
+                                src={imgUrl}
+                                alt={`${activeSelectedProduct.name} thumbnail ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              <div className="p-5 sm:p-6 flex flex-col justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    {activeSelectedProduct.brand && (() => {
+                      const brandInfo = getBrandDefinition(activeSelectedProduct.brand, brands);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedBrand(brandInfo.name);
+                            setSelectedCategory('all');
+                            onClearSearch?.();
+                            setSelectedProduct(null);
+                            setTimeout(scrollToCatalog, 80);
+                          }}
+                          title={`Filter products by ${brandInfo.name}`}
+                          className="inline-flex items-center gap-1.5 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl px-2 py-1 text-xs font-bold text-slate-800 hover:text-indigo-700 transition cursor-pointer"
+                        >
+                          <BrandLogoMark
+                            brandName={brandInfo.name}
+                            logoUrl={brandInfo.logo}
+                            size="xs"
+                            shape="circle"
+                          />
+                          <span>{brandInfo.name}</span>
+                        </button>
+                      );
+                    })()}
+                    <span className="text-xs font-bold text-indigo-600 uppercase tracking-wider">
+                      {activeSelectedProduct.category}
+                    </span>
+                  </div>
+
+                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 mb-1.5 leading-snug">
+                    {activeSelectedProduct.name}
+                  </h2>
+
+                  <div className="flex items-center gap-2 mb-2.5 text-xs">
+                    <div className="flex items-center gap-0.5">
+                      {[1, 2, 3, 4, 5].map((starVal) => (
+                        <Star
+                          key={starVal}
+                          className={`w-3.5 h-3.5 ${
+                            activeSelectedProduct.reviewsCount > 0 &&
+                            starVal <= Math.round(activeSelectedProduct.rating)
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-slate-300'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="font-bold text-slate-800 tabular-nums">
+                      {activeSelectedProduct.reviewsCount > 0
+                        ? activeSelectedProduct.rating.toFixed(1)
+                        : '0.0'}
+                    </span>
+                    <span className="text-slate-500 tabular-nums">
+                      ({activeSelectedProduct.reviewsCount}{' '}
+                      {activeSelectedProduct.reviewsCount === 1 ? 'review' : 'reviews'})
+                    </span>
+                  </div>
+
+                  <div className="flex items-baseline gap-3 mb-3">
+                    <span className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums">
+                      {formatCurrency(activeSelectedProduct.price)}
+                    </span>
+                    {activeSelectedProduct.originalPrice &&
+                      activeSelectedProduct.originalPrice > activeSelectedProduct.price && (
+                        <span className="text-xs sm:text-sm text-slate-400 line-through tabular-nums">
+                          {formatCurrency(activeSelectedProduct.originalPrice)}
+                        </span>
+                      )}
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed mb-4">
+                    {activeSelectedProduct.description}
+                  </p>
+
+                  {activeSelectedProduct.size && (
+                    <div className="mb-4 text-xs text-slate-700 flex items-center gap-2">
+                      <span className="font-bold text-slate-800">Size:</span>
+                      <span className="font-semibold text-slate-900">{activeSelectedProduct.size}</span>
+                    </div>
+                  )}
+
+                  {activeSelectedProduct.variants && activeSelectedProduct.variants.length > 0 && (
+                    <div className="mb-4 space-y-1.5">
+                      <span className="block text-xs font-bold text-slate-800">
+                        Select Option: <span className="text-indigo-600">{selectedVariant || activeSelectedProduct.variants[0]}</span>
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeSelectedProduct.variants.map((variant) => {
+                          const isActiveVar =
+                            (selectedVariant || activeSelectedProduct.variants?.[0]) === variant;
+                          return (
+                            <button
+                              key={variant}
+                              type="button"
+                              onClick={() => setSelectedVariant(variant)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                                isActiveVar
+                                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-indigo-300'
+                              }`}
+                            >
+                              {variant}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeSelectedProduct.specs && Object.keys(activeSelectedProduct.specs).length > 0 && (
+                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs space-y-1 mb-4">
+                      <p className="font-bold text-slate-800 mb-1">Specifications:</p>
+                      {Object.entries(activeSelectedProduct.specs).map(([key, val]) => (
+                        <div key={key} className="flex justify-between text-slate-600 gap-2">
+                          <span>{key}:</span>
+                          <span className="font-semibold text-slate-900 text-right">{val}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {activeSelectedProduct.stock <= 0 ? (
+                  <div className="p-3 bg-slate-100 rounded-xl text-center text-xs font-bold text-slate-600">
+                    Currently Out of Stock
+                  </div>
+                ) : (
+                  <div className="space-y-3 pt-3 border-t border-slate-100">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <label className="text-xs font-bold text-slate-700">Quantity:</label>
+                        <div className="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-slate-50">
+                          <button
+                            type="button"
+                            onClick={() => setModalQuantity(Math.max(1, modalQuantity - 1))}
+                            className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 font-bold min-w-[36px] min-h-[36px]"
+                          >
+                            -
+                          </button>
+                          <span className="px-4 text-xs font-bold tabular-nums">{modalQuantity}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setModalQuantity(
+                                Math.min(activeSelectedProduct.stock, modalQuantity + 1)
+                              )
+                            }
+                            className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 font-bold min-w-[36px] min-h-[36px]"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-slate-500 font-semibold tabular-nums">
+                        {activeSelectedProduct.stock} available
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const chosenVariant =
+                            activeSelectedProduct.variants && activeSelectedProduct.variants.length > 0
+                              ? selectedVariant || activeSelectedProduct.variants[0]
+                              : undefined;
+                          onAddToCart(activeSelectedProduct, modalQuantity, chosenVariant);
+                          setAddedAnimationId(activeSelectedProduct.id);
+                          setTimeout(() => setAddedAnimationId(null), 1500);
+                        }}
+                        className={`border font-bold py-3.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 ${
+                          addedAnimationId === activeSelectedProduct.id
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                        }`}
+                      >
+                        {addedAnimationId === activeSelectedProduct.id ? (
+                          <>
+                            <Check className="w-4 h-4" />
+                            <span>Added to Cart</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShoppingBag className="w-4 h-4" />
+                            <span>Add to Cart</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const chosenVariant =
+                            activeSelectedProduct.variants && activeSelectedProduct.variants.length > 0
+                              ? selectedVariant || activeSelectedProduct.variants[0]
+                              : undefined;
+                          onBuyNow(activeSelectedProduct, modalQuantity, chosenVariant);
+                          setSelectedProduct(null);
+                        }}
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/20"
+                      >
+                        <Zap className="w-4 h-4" />
+                        <span>Buy Now</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-3 mt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onToggleWishlist && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleWishlist(activeSelectedProduct.id)}
+                        aria-pressed={wishlistIds.includes(activeSelectedProduct.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                          wishlistIds.includes(activeSelectedProduct.id)
+                            ? 'bg-rose-50 border-rose-200 text-rose-600'
+                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <Heart
+                          className={`w-3.5 h-3.5 ${
+                            wishlistIds.includes(activeSelectedProduct.id)
+                              ? 'fill-rose-500 text-rose-500'
+                              : ''
+                          }`}
+                        />
+                        <span>
+                          {wishlistIds.includes(activeSelectedProduct.id)
+                            ? 'Wishlisted'
+                            : 'Wishlist'}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCompare(activeSelectedProduct)}
+                      aria-pressed={compareIds.includes(activeSelectedProduct.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                        compareIds.includes(activeSelectedProduct.id)
+                          ? 'bg-indigo-600 border-indigo-600 text-white'
+                          : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {compareIds.includes(activeSelectedProduct.id) ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Scale className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {compareIds.includes(activeSelectedProduct.id)
+                          ? 'Selected for Compare'
+                          : 'Add to Compare'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (typeof window === 'undefined') return;
+                        const shareUrl = `${window.location.origin}/?product=${encodeURIComponent(
+                          activeSelectedProduct.id
+                        )}`;
+                        navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                        setShareCopied(true);
+                        window.setTimeout(() => setShareCopied(false), 2000);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                        shareCopied
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {shareCopied ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{shareCopied ? 'Link Copied' : 'Share Link'}</span>
+                    </button>
+                  </div>
+
+                  {compareProducts.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedProduct(null);
+                        setIsCompareOpen(true);
+                      }}
+                      className="text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:underline whitespace-nowrap"
+                    >
+                      Compare ({compareProducts.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Customer Reviews Section */}
+            <div className="border-t border-slate-200 p-5 sm:p-6 bg-slate-50/70 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-indigo-600" />
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                      Reviews
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="inline-flex items-center gap-1 font-bold text-amber-600 tabular-nums">
+                      <Star
+                        className={`w-3.5 h-3.5 ${
+                          activeSelectedProduct.reviewsCount > 0
+                            ? 'fill-amber-400 text-amber-400'
+                            : 'text-slate-300'
+                        }`}
+                      />
+                      <span>
+                        {activeSelectedProduct.reviewsCount > 0
+                          ? activeSelectedProduct.rating.toFixed(1)
+                          : '0.0'}
+                      </span>
+                    </span>
+                    <span className="text-slate-500 tabular-nums">
+                      ({selectedProductReviews.length}{' '}
+                      {selectedProductReviews.length === 1 ? 'review' : 'reviews'})
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewSuccess(false);
+                    setIsReviewModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow-xs whitespace-nowrap"
+                >
+                  <PenLine className="w-3.5 h-3.5" />
+                  <span>Write a Review</span>
+                </button>
+              </div>
+
+              {reviewSuccess && (
+                <div
+                  role="status"
+                  className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between gap-2 text-xs font-bold text-emerald-800"
+                >
+                  <span className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Thank you! Your review has been submitted.</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReviewSuccess(false)}
+                    aria-label="Dismiss review confirmation"
+                    className="text-emerald-600 hover:text-emerald-900 p-0.5"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* Recharts 1-5 Star Rating Breakdown */}
+              <ReviewRatingsChart
+                reviews={selectedProductReviews}
+                averageRating={activeSelectedProduct.rating}
+                selectedStarFilter={reviewStarFilter}
+                onSelectStarFilter={setReviewStarFilter}
+              />
+
+              {/* Existing Customer Reviews List */}
+              {selectedProductReviews.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center text-xs text-slate-500">
+                  No reviews yet. Be the first to review this product!
+                </div>
+              ) : displayedProductReviews.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 text-center text-xs text-slate-500 space-y-2">
+                  <p>No {reviewStarFilter}-star reviews for this product yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => setReviewStarFilter(null)}
+                    className="text-indigo-600 font-bold hover:underline"
+                  >
+                    Show all reviews
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {displayedProductReviews.map((rev) => (
+                    <div
+                      key={rev.id}
+                      className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-bold text-slate-900 truncate">
+                            {rev.reviewerName}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {[1, 2, 3, 4, 5].map((starVal) => (
+                              <Star
+                                key={starVal}
+                                className={`w-3 h-3 ${
+                                  starVal <= rev.rating
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-slate-300'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
+                          {new Date(rev.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
+                        {rev.comment}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Related Products ("You May Also Like") */}
+              {(() => {
+                const related = visibleProducts
+                  .filter((p) => p.id !== activeSelectedProduct.id)
+                  .sort((a, b) => {
+                    const aSameCat =
+                      a.category.toLowerCase() === activeSelectedProduct.category.toLowerCase()
+                        ? 1
+                        : 0;
+                    const bSameCat =
+                      b.category.toLowerCase() === activeSelectedProduct.category.toLowerCase()
+                        ? 1
+                        : 0;
+                    if (bSameCat !== aSameCat) return bSameCat - aSameCat;
+                    const aSameBrand =
+                      activeSelectedProduct.brand &&
+                      a.brand?.toLowerCase() === activeSelectedProduct.brand.toLowerCase()
+                        ? 1
+                        : 0;
+                    const bSameBrand =
+                      activeSelectedProduct.brand &&
+                      b.brand?.toLowerCase() === activeSelectedProduct.brand.toLowerCase()
+                        ? 1
+                        : 0;
+                    if (bSameBrand !== aSameBrand) return bSameBrand - aSameBrand;
+                    return b.rating - a.rating;
+                  })
+                  .slice(0, 3);
+                if (related.length === 0) return null;
+                return (
+                  <div className="pt-4 border-t border-slate-200 space-y-3">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                      You May Also Like
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {related.map((rel) => (
+                        <button
+                          key={rel.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedProduct(rel);
+                            setModalQuantity(1);
+                            setActiveImageIndex(0);
+                            setReviewStarFilter(null);
+                          }}
+                          className="text-left bg-white hover:bg-indigo-50/40 border border-slate-200 hover:border-indigo-300 rounded-xl p-2.5 flex items-center gap-2.5 transition"
+                        >
+                          <div className="w-12 h-12 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
+                            <ProductImageBox
+                              src={rel.images?.[0] || rel.image}
+                              alt={rel.name}
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-slate-900 line-clamp-1">
+                              {rel.name}
+                            </p>
+                            <p className="text-xs font-black text-indigo-600 tabular-nums mt-0.5">
+                              {formatCurrency(rel.price)}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Floating Compare Tray */}
+      {compareProducts.length > 0 &&
+        !activeSelectedProduct &&
+        !isCompareOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="region"
+            aria-label="Product comparison bar"
+            className="fixed bottom-4 left-4 right-20 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-[43] w-auto sm:w-full sm:max-w-xl print:hidden"
+          >
+            {compareNotice && (
+              <div className="mb-2 mx-auto w-fit bg-amber-900 text-amber-50 text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-lg">
+                {compareNotice}
+              </div>
+            )}
+            <div className="bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700/80 px-3 py-2.5 flex items-center justify-between gap-2.5 sm:gap-4">
+              <div className="flex items-center gap-2 min-w-0 overflow-x-auto scrollbar-none py-0.5">
+                <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-slate-200 shrink-0 pr-1">
+                  <Scale className="w-4 h-4 text-indigo-400" />
+                  <span className="tabular-nums">{compareProducts.length}/4</span>
+                </div>
+
+                {compareProducts.map((item) => (
+                  <div
+                    key={item.id}
+                    className="relative w-9 h-9 rounded-lg bg-slate-800 border border-slate-700 shrink-0 group/thumb"
+                  >
+                    <div className="w-full h-full rounded-lg overflow-hidden">
+                      <ProductImageBox
+                        src={item.images?.[0] || item.image}
+                        alt={item.name}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCompareIds((prev) => prev.filter((id) => id !== item.id))
+                      }
+                      aria-label={`Remove ${item.name} from compare`}
+                      title={`Remove ${item.name}`}
+                      className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-700 hover:bg-rose-600 text-white border border-slate-900 flex items-center justify-center transition shadow-xs"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                ))}
+
+                {compareProducts.length === 1 && (
+                  <span className="text-[11px] text-slate-300 font-medium truncate">
+                    Pick 1 more to compare
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setCompareIds([])}
+                  className="px-2 py-1.5 text-[11px] font-semibold text-slate-300 hover:text-white transition whitespace-nowrap"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  disabled={compareProducts.length < 2}
+                  onClick={() => setIsCompareOpen(true)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap tabular-nums ${
+                    compareProducts.length < 2
+                      ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
+                      : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm'
+                  }`}
+                >
+                  Compare ({compareProducts.length})
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Side-by-Side Comparison Modal */}
+      <CompareProductsModal
+        isOpen={isCompareOpen}
+        onClose={() => setIsCompareOpen(false)}
+        products={compareProducts}
+        onRemoveProduct={(productId) =>
+          setCompareIds((prev) => prev.filter((id) => id !== productId))
+        }
+        onClearAll={() => setCompareIds([])}
+        onAddToCart={onAddToCart}
+        onBuyNow={onBuyNow}
+        onViewProduct={(product) => {
+          setSelectedProduct(product);
+          setModalQuantity(1);
+          setActiveImageIndex(0);
+        }}
+      />
+
+      {/* Write a Review Modal */}
+      <WriteReviewModal
+        isOpen={isReviewModalOpen}
+        onClose={() => setIsReviewModalOpen(false)}
+        product={activeSelectedProduct}
+        defaultReviewerName={currentUserName}
+        onSubmit={onSubmitReview ?? submitProductReview}
+        onSuccess={() => setReviewSuccess(true)}
+      />
+    </div>
+  );
+};
