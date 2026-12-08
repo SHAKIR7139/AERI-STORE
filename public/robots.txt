@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /admin.html
+Disallow: /owner-portal
+
+Sitemap: https://aeri-store.vercel.app/sitemap.xml
