@@ -36,7 +36,7 @@ import { CompareProductsModal } from './CompareProductsModal';
 import { ReviewRatingsChart } from './ReviewRatingsChart';
 import { WriteReviewModal } from './WriteReviewModal';
 import { submitProductReview } from '../services/storeService';
-import heroBannerImg from '../assets/images/hero_aeri_store_1795574642493.jpg';
+import heroBannerImg from '../assets/images/hero_aeri_appliances_v3_1796999098256.jpg';
 
 interface StorefrontProps {
   products: Product[];
@@ -472,14 +472,14 @@ export const Storefront: React.FC<StorefrontProps> = ({
               </div>
             </div>
 
-            <div className="md:col-span-6 relative min-h-[210px] sm:min-h-[260px] bg-indigo-50">
+            <div className="md:col-span-6 relative aspect-[4/3] md:aspect-auto md:min-h-[260px] bg-indigo-50 overflow-hidden">
               {!heroImgFailed ? (
                 <img
                   src={heroBannerImg}
-                  alt="Aeri Store smart electronics and accessories collection"
+                  alt="Aeri Store hair trimmers, electric shavers, straighteners, LED torches, and currency checkers"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgFailed(true)}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover object-center"
                 />
               ) : (
                 <div className="w-full h-full bg-white flex items-center justify-center p-6 border-t md:border-t-0 md:border-l border-slate-100">
