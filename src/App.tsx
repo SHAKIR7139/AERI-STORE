@@ -540,43 +540,41 @@ function CustomerStorefrontApp() {
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-900 antialiased selection:bg-indigo-500 selection:text-white flex flex-col justify-between overflow-x-clip">
       <div>
-        <div className="print:hidden">
-          <Navbar
-            cartCount={totalCartCount}
-            onOpenCart={() => setIsCartOpen(true)}
-            currentUser={currentUser}
-            onOpenAuth={() => setIsAuthOpen(true)}
-            onLogout={handleLogout}
-            onOpenMyOrders={() => setIsMyOrdersOpen(true)}
-            myOrdersCount={myOrders.length}
-            recentOrders={myOrders}
-            onOpenWishlist={() => setIsWishlistOpen(true)}
-            wishlistCount={wishlistProducts.length}
-            onOpenProfile={() => setIsProfileOpen(true)}
-            onOpenTrackOrder={() => setIsTrackOrderOpen(true)}
-            searchQuery={searchQuery}
-            setSearchQuery={(q) => {
-              setSearchQuery(q);
-              if (q.trim() && currentView !== 'storefront') {
-                goBackToStore();
-              }
-            }}
-            products={products}
-            onSelectProduct={(product) => {
-              if (currentView !== 'storefront') {
-                goBackToStore();
-              }
-              setQuickViewProduct(product);
-            }}
-            onViewAllSearchResults={() => {
-              if (currentView !== 'storefront') {
-                goBackToStore();
-              }
-            }}
-            settings={settings}
-            onGoHome={goBackToStore}
-          />
-        </div>
+        <Navbar
+          cartCount={totalCartCount}
+          onOpenCart={() => setIsCartOpen(true)}
+          currentUser={currentUser}
+          onOpenAuth={() => setIsAuthOpen(true)}
+          onLogout={handleLogout}
+          onOpenMyOrders={() => setIsMyOrdersOpen(true)}
+          myOrdersCount={myOrders.length}
+          recentOrders={myOrders}
+          onOpenWishlist={() => setIsWishlistOpen(true)}
+          wishlistCount={wishlistProducts.length}
+          onOpenProfile={() => setIsProfileOpen(true)}
+          onOpenTrackOrder={() => setIsTrackOrderOpen(true)}
+          searchQuery={searchQuery}
+          setSearchQuery={(q) => {
+            setSearchQuery(q);
+            if (q.trim() && currentView !== 'storefront') {
+              goBackToStore();
+            }
+          }}
+          products={products}
+          onSelectProduct={(product) => {
+            if (currentView !== 'storefront') {
+              goBackToStore();
+            }
+            setQuickViewProduct(product);
+          }}
+          onViewAllSearchResults={() => {
+            if (currentView !== 'storefront') {
+              goBackToStore();
+            }
+          }}
+          settings={settings}
+          onGoHome={goBackToStore}
+        />
 
         {currentView === 'checkout' ? (
           <CheckoutPage

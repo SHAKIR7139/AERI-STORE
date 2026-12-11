@@ -291,25 +291,26 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200 shadow-xs">
-      {/* Top Customer Announcement Bar */}
-      <div className="bg-slate-900 text-white text-[10px] sm:text-[11px] font-medium py-1.5 px-3 sm:px-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-center text-center">
-          <span className="text-slate-200 leading-snug break-words">
-            {settings.shipping.estimatedDeliveryTime || 'Fast Delivery'} &bull;{' '}
-            {settings.shipping.freeShippingThreshold > 0 ? (
-              <>
-                Free Shipping over{' '}
-                <span className="font-bold text-white whitespace-nowrap">
-                  {formatCurrency(settings.shipping.freeShippingThreshold)}
-                </span>
-              </>
-            ) : (
-              <span>Cash on Delivery Available</span>
-            )}
-          </span>
+    <>
+      <header className="fixed top-0 left-0 right-0 z-40 w-full bg-white border-b border-slate-200 shadow-xs print:hidden">
+        {/* Top Customer Announcement Bar */}
+        <div className="bg-slate-900 text-white text-[10px] sm:text-[11px] font-medium h-7 px-3 sm:px-4 flex items-center justify-center">
+          <div className="max-w-7xl mx-auto flex items-center justify-center text-center min-w-0">
+            <span className="text-slate-200 leading-none truncate">
+              {settings.shipping.estimatedDeliveryTime || 'Fast Delivery'} &bull;{' '}
+              {settings.shipping.freeShippingThreshold > 0 ? (
+                <>
+                  Free Shipping over{' '}
+                  <span className="font-bold text-white whitespace-nowrap">
+                    {formatCurrency(settings.shipping.freeShippingThreshold)}
+                  </span>
+                </>
+              ) : (
+                <span>Cash on Delivery Available</span>
+              )}
+            </span>
+          </div>
         </div>
-      </div>
 
       <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-3 lg:gap-4">
@@ -706,5 +707,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
       </div>
     </header>
+    <div aria-hidden="true" className="h-[85px] sm:h-[93px] shrink-0 print:hidden" />
+  </>
   );
 };
