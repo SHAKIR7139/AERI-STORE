@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Brand, Product } from '../types';
+import { MediaImg } from '../components/MediaImg';
 
 export interface BrandDefinition {
   id?: string;
@@ -217,7 +218,7 @@ export const BrandLogoMark: React.FC<{
           active ? 'border-white ring-2 ring-white/50 shadow-xs' : 'border-slate-200'
         } ${className}`}
       >
-        <img
+        <MediaImg
           src={logoUrl}
           alt={brandName}
           referrerPolicy="no-referrer"

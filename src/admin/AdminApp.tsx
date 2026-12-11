@@ -66,7 +66,9 @@ import {
   updateProductsActiveBatch,
   seedStarterCatalog,
 } from '../services/storeService';
+import { MediaImg } from '../components/MediaImg';
 import { formatCurrency } from '../utils/currency';
+import { syncDocumentFavicon } from '../utils/faviconSync';
 import { formatWhatsAppTarget } from '../utils/storeSync';
 import { compressImageToJpg, formatBytes } from '../utils/imageCompressor';
 import {
@@ -248,7 +250,7 @@ const ProductThumb: React.FC<{ src: string; alt: string; className?: string }> =
   }
 
   return (
-    <img
+    <MediaImg
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
@@ -522,9 +524,11 @@ export const AdminApp: React.FC = () => {
     return () => unsub();
   }, []);
 
+  const adminUid = fbUser?.uid || '';
+
   // Live Firestore subscriptions once authenticated & authorized
   useEffect(() => {
-    if (!fbUser || !isAuthorizedAdmin) {
+    if (!adminUid || !isAuthorizedAdmin) {
       setLoadingData(false);
       return;
     }
@@ -608,7 +612,11 @@ export const AdminApp: React.FC = () => {
       unsubS();
       unsubO();
     };
-  }, [fbUser, isAuthorizedAdmin]);
+  }, [adminUid, isAuthorizedAdmin]);
+
+  useEffect(() => {
+    void syncDocumentFavicon(firestoreSettings.logo);
+  }, [firestoreSettings.logo]);
 
   // Keep refs synced
   useEffect(() => {
@@ -3675,7 +3683,7 @@ export const AdminApp: React.FC = () => {
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
         <div className="h-16 px-5 border-b border-slate-200 flex items-center gap-3">
           {firestoreSettings.logo && isSafeImageInput(firestoreSettings.logo) ? (
-            <img
+            <MediaImg
               src={firestoreSettings.logo}
               alt={firestoreSettings.storeName}
               referrerPolicy="no-referrer"

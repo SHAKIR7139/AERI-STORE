@@ -29,6 +29,7 @@ import { formatCurrency } from '../utils/currency';
 import { lockBodyScroll } from '../utils/scrollLock';
 import { trackMetaViewContent } from '../utils/metaPixel';
 import { getBrandDefinition, getMergedBrands, BrandLogoMark } from '../data/brands';
+import { MediaImg } from './MediaImg';
 import { StoreInfoSection } from './StorePoliciesPage';
 import { AeriStoreLogo } from './AeriStoreLogo';
 import { CompareProductsModal } from './CompareProductsModal';
@@ -101,7 +102,7 @@ const ProductImageBox: React.FC<{
   }
 
   return (
-    <img
+    <MediaImg
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
@@ -1351,7 +1352,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                                   : 'border-slate-200 opacity-75 hover:opacity-100'
                               }`}
                             >
-                              <img
+                              <MediaImg
                                 src={imgUrl}
                                 alt={`${activeSelectedProduct.name} thumbnail ${idx + 1}`}
                                 referrerPolicy="no-referrer"

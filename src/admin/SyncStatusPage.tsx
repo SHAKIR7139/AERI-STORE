@@ -8,6 +8,7 @@ import {
   SyncLogEntry,
 } from '../types';
 import { formatBytes } from '../utils/imageCompressor';
+import { MediaImg } from '../components/MediaImg';
 import {
   Wifi,
   WifiOff,
@@ -95,7 +96,7 @@ export const DraftThumb: React.FC<{
   }
 
   return (
-    <img
+    <MediaImg
       src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"

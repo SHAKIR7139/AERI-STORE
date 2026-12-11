@@ -15,6 +15,7 @@ import {
 import { User, StoreSettings, Product, Order } from '../types';
 import { formatCurrency } from '../utils/currency';
 import { AeriStoreLogo } from './AeriStoreLogo';
+import { MediaImg } from './MediaImg';
 
 interface NavbarProps {
   cartCount: number;
@@ -56,7 +57,7 @@ const SearchSuggestionThumb: React.FC<{ src?: string; alt: string }> = ({ src, a
   }
 
   return (
-    <img
+    <MediaImg
       src={trimmed}
       alt={alt}
       referrerPolicy="no-referrer"

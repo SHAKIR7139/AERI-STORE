@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MediaImg } from './MediaImg';
 
 interface AeriStoreLogoProps {
   variant?: 'header' | 'footer' | 'home';
@@ -43,7 +44,7 @@ export const AeriStoreLogo: React.FC<AeriStoreLogoProps> = ({
   return (
     <span className={`inline-flex items-center gap-1.5 sm:gap-2 select-none min-w-0 ${className}`}>
       {showLogoImg && (
-        <img
+        <MediaImg
           src={trimmedLogo}
           alt={storeName || 'Aeri Store'}
           referrerPolicy="no-referrer"

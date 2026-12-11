@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/owner-portal",
+      "destination": "/admin.html"
+    },
+    {
+      "source": "/owner-portal/:path*",
+      "destination": "/admin.html"
+    }
+  ]
+}

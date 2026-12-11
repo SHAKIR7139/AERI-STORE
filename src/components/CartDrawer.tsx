@@ -4,6 +4,7 @@ import { CartItem, StoreSettings } from '../types';
 import { X, Trash2, ShoppingBag, ArrowRight, Truck, Package } from 'lucide-react';
 import { formatCurrency } from '../utils/currency';
 import { lockBodyScroll } from '../utils/scrollLock';
+import { MediaImg } from './MediaImg';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -143,7 +144,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl flex gap-4 items-center"
                 >
                   {item.product.image ? (
-                    <img
+                    <MediaImg
                       src={item.product.image}
                       alt={item.product.name}
                       referrerPolicy="no-referrer"

@@ -28,6 +28,7 @@ import { formatCurrency } from '../utils/currency';
 import { formatWhatsAppTarget } from '../utils/storeSync';
 import { downloadOrderReceiptImage } from '../utils/receiptGenerator';
 import { trackMetaPurchase } from '../utils/metaPixel';
+import { MediaImg } from './MediaImg';
 import {
   loadUserProfile,
   recordCodOrderToFirestore,
@@ -843,7 +844,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     className="pt-3 first:pt-0 flex gap-3 items-center"
                   >
                     {item.product.image ? (
-                      <img
+                      <MediaImg
                         src={item.product.image}
                         alt={item.product.name}
                         referrerPolicy="no-referrer"

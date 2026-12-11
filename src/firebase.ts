@@ -2,7 +2,6 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   initializeFirestore,
-  enableNetwork,
   doc,
   getDocFromServer,
 } from 'firebase/firestore';
@@ -18,7 +17,7 @@ export const db = initializeFirestore(
   app,
   isBrowser
     ? {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         ignoreUndefinedProperties: true,
       }
     : {
@@ -85,45 +84,51 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+if (isBrowser) {
+  const FS_RECOVERY_KEY = 'aeri_fs_recovery_at';
+  const triggerFirestoreRecovery = (rawMsg: string) => {
+    const msg = rawMsg.toLowerCase();
+    if (!msg.includes('firestore') || !msg.includes('internal assertion failed')) {
+      return;
+    }
+    try {
+      const now = Date.now();
+      const last = Number(window.sessionStorage.getItem(FS_RECOVERY_KEY) || '0');
+      if (now - last < 30000) return;
+      window.sessionStorage.setItem(FS_RECOVERY_KEY, String(now));
+    } catch {
+      return;
+    }
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 150);
+  };
+
+  window.addEventListener('error', (event) => {
+    triggerFirestoreRecovery(String(event?.message || event?.error?.message || ''));
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event?.reason;
+    const msg =
+      typeof reason === 'string'
+        ? reason
+        : String(reason?.message || reason || '');
+    triggerFirestoreRecovery(msg);
+  });
+}
+
 async function testConnection() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
   }
 
-  const retryDelaysMs = [1500, 3000];
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      for (const delayMs of retryDelaysMs) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          return;
-        }
-        try {
-          await enableNetwork(db);
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
-          await getDocFromServer(doc(db, 'test', 'connection'));
-          return;
-        } catch (retryError) {
-          const isOfflineErr =
-            retryError instanceof Error &&
-            retryError.message.includes('the client is offline');
-          if (!isOfflineErr) {
-            return;
-          }
-        }
-      }
-      if (typeof navigator === 'undefined' || navigator.onLine) {
-        console.error('Please check your Firebase configuration. Firestore client is offline.');
-      }
+      console.error('Please check your Firebase configuration. Firestore client is offline.');
     }
   }
-}
-
-if (isBrowser) {
-  window.addEventListener('online', () => {
-    void testConnection();
-  });
 }
 
 void testConnection();

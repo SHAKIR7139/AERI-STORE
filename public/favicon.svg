@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="aeriBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6366F1" />
+      <stop offset="55%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#312E81" />
+    </linearGradient>
+    <linearGradient id="aeriSpark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67E8F9" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#aeriBg)" />
+  <rect x="28" y="28" width="456" height="456" rx="104" fill="none" stroke="#A5B4FC" stroke-opacity="0.28" stroke-width="6" />
+  <!-- Bold geometric 'A' monogram -->
+  <path
+    d="M256 96L120 404h72l26-62h76l26 62h72L256 96zm0 112l26 72h-52l26-72z"
+    fill="#FFFFFF"
+  />
+  <!-- Electric spark accent -->
+  <path
+    d="M376 112l-28 54h30l-22 44 52-60h-30l24-38z"
+    fill="url(#aeriSpark)"
+  />
+</svg>

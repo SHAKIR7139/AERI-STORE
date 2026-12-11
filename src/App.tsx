@@ -23,6 +23,7 @@ import {
   ServerPublicState,
 } from './utils/storeSync';
 import { trackMetaAddToCart, trackMetaInitiateCheckout } from './utils/metaPixel';
+import { syncDocumentFavicon } from './utils/faviconSync';
 import { Navbar } from './components/Navbar';
 import { Storefront } from './components/Storefront';
 import { CartDrawer } from './components/CartDrawer';
@@ -78,6 +79,7 @@ function CustomerStorefrontApp() {
   const [serverPublic, setServerPublic] = useState<ServerPublicState | null>(null);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [authOrders, setAuthOrders] = useState<Order[]>([]);
   const [trackedOrders, setTrackedOrders] = useState<Order[]>([]);
   const [trackedOrderIds, setTrackedOrderIds] = useState<string[]>(() => {
@@ -154,6 +156,7 @@ function CustomerStorefrontApp() {
       if (!fbUser) {
         setCurrentUser(null);
         setAuthOrders([]);
+        setAuthReady(true);
         return;
       }
 
@@ -178,6 +181,7 @@ function CustomerStorefrontApp() {
         emailVerified: fbUser.emailVerified,
         avatar: fbUser.photoURL || undefined,
       });
+      setAuthReady(true);
     });
 
     return () => unsub();
@@ -244,11 +248,12 @@ function CustomerStorefrontApp() {
     [firestoreCategories, serverPublic]
   );
 
-  // Sync browser page title with store name
+  // Sync browser page title & favicon with store name and custom logo
   useEffect(() => {
     const baseName = settings.storeName || 'Aeri Store';
     document.title = `${baseName} — Electronics & Smart Gadgets`;
-  }, [settings.storeName]);
+    void syncDocumentFavicon(settings.logo);
+  }, [settings.storeName, settings.logo]);
 
   // Keep cart items aligned with live catalog and aggregate stock limit per productId
   useEffect(() => {
@@ -285,15 +290,18 @@ function CustomerStorefrontApp() {
     return () => unsub();
   }, [currentUser?.id, currentUser?.emailVerified]);
 
-  // Device-tracked order listener (supports guest COD orders & live status/cancel updates)
+  const trackedOrderIdsKey = useMemo(() => trackedOrderIds.join('|'), [trackedOrderIds]);
+
+  // Device-tracked order listener (waits for authReady to avoid startup teardown churn)
   useEffect(() => {
+    if (!authReady) return;
     if (trackedOrderIds.length === 0) {
       setTrackedOrders([]);
       return;
     }
     const unsub = subscribeOrdersByIds(trackedOrderIds, setTrackedOrders);
     return () => unsub();
-  }, [trackedOrderIds, currentUser?.id]);
+  }, [authReady, trackedOrderIdsKey, currentUser?.id]);
 
   const myOrders = useMemo(() => {
     const byId = new Map<string, Order>();

@@ -5,6 +5,7 @@ import { formatCurrency } from '../utils/currency';
 import { formatWhatsAppTarget } from '../utils/storeSync';
 import { cancelMyOrder } from '../services/storeService';
 import { lockBodyScroll } from '../utils/scrollLock';
+import { MediaImg } from './MediaImg';
 import {
   X,
   Package,
@@ -368,7 +369,7 @@ export const MyOrdersModal: React.FC<MyOrdersModalProps> = ({
                         className="flex items-center justify-between text-xs bg-slate-50 p-2.5 rounded-xl gap-2"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <img
+                          <MediaImg
                             src={item.image}
                             alt={item.productName}
                             referrerPolicy="no-referrer"

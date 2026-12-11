@@ -84,6 +84,9 @@ export function sanitizeAddress(addr: ShippingAddress): ShippingAddress {
 function isRecoverableWatchError(err: unknown): boolean {
   const code = String((err as any)?.code || '').toLowerCase();
   const message = String((err as any)?.message || err || '').toLowerCase();
+  if (message.includes('internal assertion failed')) {
+    return false;
+  }
   return (
     message.includes('target id already exists') ||
     code === 'already-exists' ||
@@ -112,7 +115,7 @@ function resilientOnSnapshot<T>(
   const maxRetries = 6;
 
   const start = () => {
-    if (!active) return;
+    if (!active || currentUnsub) return;
     currentUnsub = attach(
       (snap) => {
         retryCount = 0;
@@ -145,7 +148,14 @@ function resilientOnSnapshot<T>(
     );
   };
 
-  start();
+  if (typeof window !== 'undefined') {
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null;
+      start();
+    }, 25);
+  } else {
+    start();
+  }
 
   return () => {
     active = false;

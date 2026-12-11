@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Product } from '../types';
 import { formatCurrency } from '../utils/currency';
 import { lockBodyScroll } from '../utils/scrollLock';
+import { MediaImg } from './MediaImg';
 import {
   X,
   Star,
@@ -54,7 +55,7 @@ const CompareThumb: React.FC<{ src: string; alt: string; outOfStock?: boolean }>
   }
 
   return (
-    <img
+    <MediaImg
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"

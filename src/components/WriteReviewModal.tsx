@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Product, ProductReview } from '../types';
 import { lockBodyScroll } from '../utils/scrollLock';
+import { MediaImg } from './MediaImg';
 import { X, Star, Package, AlertCircle, Send } from 'lucide-react';
 
 interface WriteReviewModalProps {
@@ -171,7 +172,7 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
               {hasValidThumb ? (
-                <img
+                <MediaImg
                   src={thumbSrc}
                   alt={product.name}
                   referrerPolicy="no-referrer"
