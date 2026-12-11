@@ -1,7 +1,7 @@
 import { extractMediaId, resolveMediaDataUrl } from './mediaUrl';
 
-const DEFAULT_SVG_ICON = '/favicon.svg';
 const DEFAULT_PNG_ICON = '/favicon.png';
+const DEFAULT_SMALL_ICON = '/favicon-48x48.png';
 
 function applyIconLinks(customHref: string | null) {
   if (typeof document === 'undefined') return;
@@ -27,15 +27,15 @@ function applyIconLinks(customHref: string | null) {
     existingCustom.remove();
   }
 
-  // Ensure default Aeri Store favicon links stay intact if removed
-  if (!head.querySelector('link[rel="icon"][href="/favicon.svg"]')) {
-    const svgLink = document.createElement('link');
-    svgLink.rel = 'icon';
-    svgLink.type = 'image/svg+xml';
-    svgLink.href = DEFAULT_SVG_ICON;
-    head.appendChild(svgLink);
+  if (!head.querySelector(`link[rel="icon"][href="${DEFAULT_SMALL_ICON}"]`)) {
+    const smallLink = document.createElement('link');
+    smallLink.rel = 'icon';
+    smallLink.type = 'image/png';
+    smallLink.sizes = '48x48';
+    smallLink.href = DEFAULT_SMALL_ICON;
+    head.appendChild(smallLink);
   }
-  if (!head.querySelector('link[rel="icon"][href="/favicon.png"]')) {
+  if (!head.querySelector(`link[rel="icon"][href="${DEFAULT_PNG_ICON}"]`)) {
     const pngLink = document.createElement('link');
     pngLink.rel = 'icon';
     pngLink.type = 'image/png';
