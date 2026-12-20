@@ -24,6 +24,7 @@ import {
 } from './utils/storeSync';
 import { trackMetaAddToCart, trackMetaInitiateCheckout } from './utils/metaPixel';
 import { syncDocumentFavicon } from './utils/faviconSync';
+import { applyHomeSeo, applyPolicySeo, applyCheckoutSeo } from './utils/seo';
 import { Navbar } from './components/Navbar';
 import { Storefront } from './components/Storefront';
 import { CartDrawer } from './components/CartDrawer';
@@ -67,7 +68,10 @@ function CustomerStorefrontApp() {
     initialHashSection || 'shipping'
   );
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('search') || '';
+  });
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedBrand, setSelectedBrand] = useState('all');
 
@@ -248,12 +252,46 @@ function CustomerStorefrontApp() {
     [firestoreCategories, serverPublic]
   );
 
-  // Sync browser page title & favicon with store name and custom logo
+  // Sync browser page title, favicon & view-level SEO metadata
   useEffect(() => {
-    const baseName = settings.storeName || 'Aeri Store';
-    document.title = `${baseName} — Electronics & Smart Gadgets`;
     void syncDocumentFavicon(settings.logo);
-  }, [settings.storeName, settings.logo]);
+    if (currentView === 'checkout') {
+      applyCheckoutSeo(settings);
+      return;
+    }
+    if (currentView === 'policy') {
+      const policyMeta: Record<StoreInfoSection, { title: string; desc: string }> = {
+        about: {
+          title: 'About Us',
+          desc: `Learn about ${settings.storeName || 'Aeri Store'} — original trimmers, shavers, straighteners, LED torches and smart gadgets in Hyderabad.`,
+        },
+        shipping: {
+          title: 'Shipping Policy',
+          desc: `Fast local delivery in Hyderabad with Cash on Delivery and free shipping details from ${settings.storeName || 'Aeri Store'}.`,
+        },
+        returns: {
+          title: 'Return & Warranty Policy',
+          desc: '7-day checking warranty with replacement or refund within 2 days at Aeri Store.',
+        },
+        privacy: {
+          title: 'Privacy Policy',
+          desc: 'How Aeri Store protects your personal information, order data, and browser preferences.',
+        },
+        terms: {
+          title: 'Terms & Conditions',
+          desc: 'Terms of service, pricing, delivery, and order policies for shopping at Aeri Store.',
+        },
+        faq: {
+          title: 'Frequently Asked Questions',
+          desc: 'Answers about delivery times, shipping fees, Cash on Delivery, tracking, and 7-day warranty at Aeri Store.',
+        },
+      };
+      const meta = policyMeta[policySection];
+      applyPolicySeo(meta.title, meta.desc, POLICY_TO_HASH[policySection], settings);
+      return;
+    }
+    applyHomeSeo(settings);
+  }, [settings, currentView, policySection]);
 
   // Keep cart items aligned with live catalog and aggregate stock limit per productId
   useEffect(() => {

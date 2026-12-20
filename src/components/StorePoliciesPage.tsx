@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { syncFaqPageSchema } from '../utils/seo';
 import {
   ArrowLeft,
   Truck,
@@ -155,6 +156,17 @@ export const StorePoliciesPage: React.FC<StorePoliciesPageProps> = ({
   const handleToggleAllFaqs = () => {
     setOpenFaqIds(allFaqsExpanded ? [] : faqItems.map((item) => item.id));
   };
+
+  useEffect(() => {
+    if (activeSection === 'faq') {
+      syncFaqPageSchema(faqItems);
+    } else {
+      syncFaqPageSchema(null);
+    }
+    return () => {
+      syncFaqPageSchema(null);
+    };
+  }, [activeSection, storeName, whatsappNumber, contactEmail, deliveryFee, freeShippingThreshold, deliveryEta, dispatchOrigin, courierPartners, acceptedPaymentsText]);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6">

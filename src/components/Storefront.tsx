@@ -28,6 +28,7 @@ import {
 import { formatCurrency } from '../utils/currency';
 import { lockBodyScroll } from '../utils/scrollLock';
 import { trackMetaViewContent } from '../utils/metaPixel';
+import { applyProductSeo, clearProductSeo, syncCatalogItemListSchema } from '../utils/seo';
 import { getBrandDefinition, getMergedBrands, BrandLogoMark } from '../data/brands';
 import { MediaImg } from './MediaImg';
 import { StoreInfoSection } from './StorePoliciesPage';
@@ -311,6 +312,18 @@ export const Storefront: React.FC<StorefrontProps> = ({
       : selectedProductReviews.filter(
           (r) => Math.min(5, Math.max(1, Math.round(Number(r.rating || 0)))) === reviewStarFilter
         );
+
+  useEffect(() => {
+    syncCatalogItemListSchema(visibleProducts);
+  }, [products]);
+
+  useEffect(() => {
+    if (!activeSelectedProduct) return;
+    applyProductSeo(activeSelectedProduct, selectedProductReviews, settings);
+    return () => {
+      clearProductSeo(settings);
+    };
+  }, [activeSelectedProduct, selectedProductReviews.length, settings]);
   const compareProducts = compareIds
     .map((id) => visibleProducts.find((p) => p.id === id))
     .filter((p): p is Product => Boolean(p));
