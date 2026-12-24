@@ -138,10 +138,7 @@ export function applyProductSeo(
   const storeName = (settings?.storeName || 'Aeri Store').trim();
   const slugOrId = (product.slug || product.id || '').trim();
   const productUrl = `${DEFAULT_SITE_ORIGIN}/?product=${encodeURIComponent(slugOrId)}`;
-  const priceText = Number.isFinite(product.price)
-    ? `Rs. ${Math.round(product.price).toLocaleString()}`
-    : '';
-  const title = `${product.name}${priceText ? ` (${priceText})` : ''} — ${storeName}`;
+  const title = `${product.name.trim()} Price in Pakistan | AERI STORE`;
   const rawDesc =
     product.description?.trim() ||
     `Buy ${product.name} online at ${storeName} in Hyderabad with Cash on Delivery and 7-day checking warranty.`;
@@ -252,6 +249,10 @@ export function applyProductSeo(
   }
 
   setJsonLd('product', productSchema);
+}
+
+export function clearProductJsonLd(): void {
+  setJsonLd('product', null);
 }
 
 export function clearProductSeo(settings?: StoreSettings): void {

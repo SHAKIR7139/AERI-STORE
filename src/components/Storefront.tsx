@@ -28,7 +28,12 @@ import {
 import { formatCurrency } from '../utils/currency';
 import { lockBodyScroll } from '../utils/scrollLock';
 import { trackMetaViewContent } from '../utils/metaPixel';
-import { applyProductSeo, clearProductSeo, syncCatalogItemListSchema } from '../utils/seo';
+import {
+  applyProductSeo,
+  clearProductSeo,
+  clearProductJsonLd,
+  syncCatalogItemListSchema,
+} from '../utils/seo';
 import { getBrandDefinition, getMergedBrands, BrandLogoMark } from '../data/brands';
 import { MediaImg } from './MediaImg';
 import { StoreInfoSection } from './StorePoliciesPage';
@@ -240,6 +245,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const compareNoticeTimeoutRef = useRef<number | null>(null);
   const deepLinkedHandledRef = useRef<boolean>(false);
+  const seoProductOpenRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!externalSelectedProduct) return;
@@ -315,15 +321,28 @@ export const Storefront: React.FC<StorefrontProps> = ({
 
   useEffect(() => {
     syncCatalogItemListSchema(visibleProducts);
+    return () => {
+      syncCatalogItemListSchema([]);
+    };
   }, [products]);
 
   useEffect(() => {
-    if (!activeSelectedProduct) return;
-    applyProductSeo(activeSelectedProduct, selectedProductReviews, settings);
-    return () => {
+    if (activeSelectedProduct) {
+      seoProductOpenRef.current = true;
+      applyProductSeo(activeSelectedProduct, selectedProductReviews, settings);
+      return;
+    }
+    if (seoProductOpenRef.current) {
+      seoProductOpenRef.current = false;
       clearProductSeo(settings);
-    };
+    }
   }, [activeSelectedProduct, selectedProductReviews.length, settings]);
+
+  useEffect(() => {
+    return () => {
+      clearProductJsonLd();
+    };
+  }, []);
   const compareProducts = compareIds
     .map((id) => visibleProducts.find((p) => p.id === id))
     .filter((p): p is Product => Boolean(p));

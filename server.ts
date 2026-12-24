@@ -369,7 +369,7 @@ interface CachedMediaEntry {
 const MEDIA_CACHE = new Map<string, CachedMediaEntry>();
 const MEDIA_CACHE_MAX = 150;
 
-function getFirebaseRestConfig(): { projectId: string; databaseId: string } {
+function getFirebaseRestConfig(): { projectId: string; databaseId: string; apiKey: string } {
   try {
     const cfgPath = path.resolve(process.cwd(), "firebase-applet-config.json");
     if (fs.existsSync(cfgPath)) {
@@ -377,6 +377,7 @@ function getFirebaseRestConfig(): { projectId: string; databaseId: string } {
       return {
         projectId: String(parsed.projectId || "gen-lang-client-0447055008"),
         databaseId: String(parsed.firestoreDatabaseId || "(default)"),
+        apiKey: String(parsed.apiKey || ""),
       };
     }
   } catch {
@@ -385,8 +386,165 @@ function getFirebaseRestConfig(): { projectId: string; databaseId: string } {
   return {
     projectId: "gen-lang-client-0447055008",
     databaseId: "ai-studio-aeristoreelectro-bb2883d2-2e53-46e2-b5e2-4c3c4766887e",
+    apiKey: process.env.FIREBASE_API_KEY || "",
   };
 }
+
+function escapeXmlValue(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function toSitemapDate(raw?: string): string {
+  if (raw && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    return raw.slice(0, 10);
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+app.get("/sitemap.xml", async (req, res) => {
+  res.setHeader("Content-Type", "application/xml; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("CDN-Cache-Control", "no-store");
+  res.setHeader("Vercel-CDN-Cache-Control", "no-store");
+
+  try {
+    const siteOrigin = "https://aeri-store.vercel.app";
+    const { projectId, databaseId, apiKey } = getFirebaseRestConfig();
+    const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery${
+      apiKey ? `?key=${encodeURIComponent(apiKey)}` : ""
+    }`;
+
+    const pageSize = 500;
+    const maxPages = 20;
+    const urlMap = new Map<string, string>();
+    let lastDocName: string | null = null;
+
+    for (let page = 0; page < maxPages; page += 1) {
+      const structuredQuery: Record<string, unknown> = {
+        from: [{ collectionId: "products" }],
+        select: {
+          fields: [
+            { fieldPath: "id" },
+            { fieldPath: "slug" },
+            { fieldPath: "active" },
+            { fieldPath: "updatedAt" },
+          ],
+        },
+        orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }],
+        limit: pageSize,
+      };
+      if (lastDocName) {
+        structuredQuery.startAt = {
+          values: [{ referenceValue: lastDocName }],
+          before: false,
+        };
+      }
+
+      const upstream = await fetch(queryUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ structuredQuery }),
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (!upstream.ok) {
+        throw new Error(`Firestore runQuery failed with HTTP ${upstream.status}`);
+      }
+
+      const rows = (await upstream.json()) as Array<{
+        document?: {
+          name?: string;
+          createTime?: string;
+          updateTime?: string;
+          fields?: {
+            id?: { stringValue?: string };
+            slug?: { stringValue?: string };
+            active?: { booleanValue?: boolean };
+            updatedAt?: { timestampValue?: string };
+          };
+        };
+      }>;
+
+      let docsInPage = 0;
+      let pageLastName: string | null = null;
+
+      for (const row of rows) {
+        const doc = row.document;
+        if (!doc?.name) continue;
+        docsInPage += 1;
+        pageLastName = doc.name;
+
+        if (doc.fields?.active?.booleanValue === false) continue;
+
+        const docId = doc.name.split("/").pop() || "";
+        const slugOrId =
+          doc.fields?.slug?.stringValue?.trim() ||
+          doc.fields?.id?.stringValue?.trim() ||
+          docId;
+        if (!slugOrId) continue;
+
+        const loc = `${siteOrigin}/?product=${encodeURIComponent(slugOrId)}`;
+        const lastmod = toSitemapDate(
+          doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
+        );
+        urlMap.set(loc, lastmod);
+      }
+
+      if (docsInPage < pageSize || !pageLastName) break;
+      lastDocName = pageLastName;
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const entries = Array.from(urlMap.entries());
+    const latestDate = entries.reduce(
+      (latest, [, date]) => (date > latest ? date : latest),
+      today
+    );
+
+    const productEntries = entries
+      .map(
+        ([loc, lastmod]) => `  <url>
+    <loc>${escapeXmlValue(loc)}</loc>
+    <lastmod>${escapeXmlValue(lastmod)}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>`
+      )
+      .join("\n");
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${siteOrigin}/</loc>
+    <lastmod>${escapeXmlValue(latestDate)}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>${productEntries ? `\n${productEntries}` : ""}
+</urlset>
+`;
+
+    return res.status(200).send(req.method === "HEAD" ? undefined : xml);
+  } catch (err) {
+    console.error("Dynamic sitemap error:", err);
+    return res
+      .status(500)
+      .send(
+        req.method === "HEAD"
+          ? undefined
+          : '<?xml version="1.0" encoding="UTF-8"?><error>Unable to generate sitemap</error>'
+      );
+  }
+});
 
 app.get("/api/media/:id", async (req, res) => {
   const id = clampStr(req.params.id, 128);
