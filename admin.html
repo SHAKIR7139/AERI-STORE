@@ -9,16 +9,30 @@
       content="Standalone mobile management app for Aeri Store catalog, AI product editing, orders, categories, brands, and settings."
     />
     <meta name="robots" content="noindex, nofollow" />
-    <link rel="manifest" href="/owner-manifest.webmanifest" />
+    <link rel="manifest" href="/owner-manifest.webmanifest?v=3" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/owner-icon-192.png?v=3" />
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/owner-icon-192.png" />
-    <link rel="shortcut icon" href="/favicon-48x48.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/owner-apple-touch-icon.png" />
-    <meta name="theme-color" content="#4338ca" />
+    <link rel="shortcut icon" href="/owner-icon-192.png?v=3" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/owner-apple-touch-icon.png?v=3" />
+    <meta name="theme-color" content="#503DF6" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Aeri Owner" />
+    <script>
+      window.__aeriOwnerInstallPrompt = null;
+      window.__aeriOwnerInstalled = false;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__aeriOwnerInstallPrompt = e;
+        window.dispatchEvent(new Event('aeri-owner-install-ready'));
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__aeriOwnerInstallPrompt = null;
+        window.__aeriOwnerInstalled = true;
+        window.dispatchEvent(new Event('aeri-owner-app-installed'));
+      });
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

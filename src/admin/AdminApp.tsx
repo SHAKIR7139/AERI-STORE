@@ -4046,9 +4046,9 @@ export const AdminApp: React.FC = () => {
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src="/owner-icon-192.png"
+              src="/owner-icon-192.png?v=3"
               alt="Aeri Owner"
-              className="lg:hidden w-7 h-7 rounded-lg border border-indigo-100 shrink-0"
+              className="lg:hidden w-8 h-8 rounded-lg border border-slate-200 bg-white object-contain shrink-0"
             />
             <h1 className="text-base lg:text-lg font-bold text-slate-900 truncate">
               {activeTitle}
@@ -6997,9 +6997,9 @@ export const AdminApp: React.FC = () => {
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
-                  src="/owner-icon-192.png"
+                  src="/owner-icon-192.png?v=3"
                   alt="Aeri Owner"
-                  className="w-8 h-8 rounded-xl border border-indigo-100 shrink-0"
+                  className="w-9 h-9 rounded-xl border border-slate-200 bg-white object-contain shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-slate-900 truncate">

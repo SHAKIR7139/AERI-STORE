@@ -1392,6 +1392,7 @@ async function startServer() {
     app.get("/owner-portal/sw.js", (_req, res) => {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Service-Worker-Allowed", "/owner-portal");
       res.sendFile(path.resolve(process.cwd(), "public/owner-portal/sw.js"));
     });
 

@@ -1,12 +1,12 @@
-/* Scoped Service Worker for Aeri Store Owner Portal (/owner-portal/) */
-const CACHE_NAME = 'aeri-owner-shell-v1';
+/* Scoped Service Worker for Aeri Store Owner Portal (/owner-portal) */
+const CACHE_NAME = 'aeri-owner-shell-v3';
 const SHELL_URLS = [
   '/owner-portal/',
-  '/owner-manifest.webmanifest',
-  '/owner-icon-192.png',
-  '/owner-icon-512.png',
-  '/owner-icon-maskable-512.png',
-  '/owner-apple-touch-icon.png',
+  '/owner-manifest.webmanifest?v=3',
+  '/owner-icon-192.png?v=3',
+  '/owner-icon-512.png?v=3',
+  '/owner-icon-maskable-512.png?v=3',
+  '/owner-apple-touch-icon.png?v=3',
 ];
 
 self.addEventListener('install', (event) => {
