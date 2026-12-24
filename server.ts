@@ -414,12 +414,26 @@ app.get("/sitemap.xml", async (req, res) => {
 
   try {
     const siteOrigin = "https://aeri-store.vercel.app";
-    const { projectId, databaseId, apiKey } = getFirebaseRestConfig();
-    const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    const cfg = getFirebaseRestConfig();
+    const projectId =
+      process.env.FIREBASE_PROJECT_ID ||
+      process.env.VITE_FIREBASE_PROJECT_ID ||
+      cfg.projectId;
+    const databaseId =
+      process.env.FIREBASE_DATABASE_ID ||
+      process.env.VITE_FIREBASE_DATABASE_ID ||
+      cfg.databaseId;
+    const apiKey =
+      process.env.FIREBASE_API_KEY ||
+      process.env.VITE_FIREBASE_API_KEY ||
+      cfg.apiKey;
+
+    const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       projectId
-    )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery${
-      apiKey ? `?key=${encodeURIComponent(apiKey)}` : ""
-    }`;
+    )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+    const candidateUrls = apiKey
+      ? [`${baseUrl}?key=${encodeURIComponent(apiKey)}`, baseUrl]
+      : [baseUrl];
 
     const pageSize = 500;
     const maxPages = 20;
@@ -447,18 +461,26 @@ app.get("/sitemap.xml", async (req, res) => {
         };
       }
 
-      const upstream = await fetch(queryUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ structuredQuery }),
-        signal: AbortSignal.timeout(8000),
-      });
+      let upstream: Response | null = null;
+      for (const targetUrl of candidateUrls) {
+        const attempt = await fetch(targetUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ structuredQuery }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (attempt.ok) {
+          upstream = attempt;
+          break;
+        }
+        upstream = attempt;
+      }
 
-      if (!upstream.ok) {
-        throw new Error(`Firestore runQuery failed with HTTP ${upstream.status}`);
+      if (!upstream || !upstream.ok) {
+        throw new Error(`Firestore runQuery failed with HTTP ${upstream?.status ?? "unknown"}`);
       }
 
       const rows = (await upstream.json()) as Array<{
@@ -479,7 +501,7 @@ app.get("/sitemap.xml", async (req, res) => {
       let pageLastName: string | null = null;
 
       for (const row of rows) {
-        const doc = row.document;
+        const doc = row?.document;
         if (!doc?.name) continue;
         docsInPage += 1;
         pageLastName = doc.name;
@@ -535,14 +557,19 @@ app.get("/sitemap.xml", async (req, res) => {
 
     return res.status(200).send(req.method === "HEAD" ? undefined : xml);
   } catch (err) {
-    console.error("Dynamic sitemap error:", err);
-    return res
-      .status(500)
-      .send(
-        req.method === "HEAD"
-          ? undefined
-          : '<?xml version="1.0" encoding="UTF-8"?><error>Unable to generate sitemap</error>'
-      );
+    console.error("Dynamic sitemap Firestore fallback:", err);
+    const today = new Date().toISOString().slice(0, 10);
+    const fallbackXml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://aeri-store.vercel.app/</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>
+`;
+    return res.status(200).send(req.method === "HEAD" ? undefined : fallbackXml);
   }
 });
 

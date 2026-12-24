@@ -1,5 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import firebaseConfig from '../../firebase-applet-config.json';
+
+const DEFAULT_PROJECT_ID = 'gen-lang-client-0447055008';
+const DEFAULT_DATABASE_ID =
+  'ai-studio-aeristoreelectro-bb2883d2-2e53-46e2-b5e2-4c3c4766887e';
 
 interface CachedMedia {
   mimeType: string;
@@ -9,7 +15,48 @@ interface CachedMedia {
 const MEDIA_CACHE = new Map<string, CachedMedia>();
 const MEDIA_CACHE_MAX = 150;
 
-function extractSafeId(req: IncomingMessage & { query?: Record<string, string | string[]> }): string {
+function loadFirebaseConfig(): { projectId: string; databaseId: string } {
+  let fileConfig: Record<string, unknown> = {};
+  try {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      path.resolve(process.cwd(), 'firebase-applet-config.json'),
+      path.resolve(currentDir, '..', '..', 'firebase-applet-config.json'),
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+        if (parsed && typeof parsed === 'object') {
+          fileConfig = parsed as Record<string, unknown>;
+          break;
+        }
+      }
+    }
+  } catch {
+    // Fall back to env vars and non-secret defaults
+  }
+
+  return {
+    projectId: (
+      process.env.FIREBASE_PROJECT_ID ||
+      process.env.VITE_FIREBASE_PROJECT_ID ||
+      (typeof fileConfig.projectId === 'string' ? fileConfig.projectId : '') ||
+      DEFAULT_PROJECT_ID
+    ).trim(),
+    databaseId: (
+      process.env.FIREBASE_DATABASE_ID ||
+      process.env.VITE_FIREBASE_DATABASE_ID ||
+      (typeof fileConfig.firestoreDatabaseId === 'string'
+        ? fileConfig.firestoreDatabaseId
+        : '') ||
+      DEFAULT_DATABASE_ID
+    ).trim(),
+  };
+}
+
+function extractSafeId(
+  req: IncomingMessage & { query?: Record<string, string | string[]> }
+): string {
   const queryId = req.query?.id;
   if (typeof queryId === 'string' && queryId.trim()) {
     return queryId.trim().slice(0, 128);
@@ -53,11 +100,7 @@ export default async function handler(
   }
 
   try {
-    const projectId = firebaseConfig.projectId || 'gen-lang-client-0447055008';
-    const databaseId =
-      firebaseConfig.firestoreDatabaseId ||
-      'ai-studio-aeristoreelectro-bb2883d2-2e53-46e2-b5e2-4c3c4766887e';
-
+    const { projectId, databaseId } = loadFirebaseConfig();
     const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       projectId
     )}/databases/${encodeURIComponent(databaseId)}/documents/media/${encodeURIComponent(id)}`;

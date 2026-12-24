@@ -1,9 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import firebaseConfig from '../firebase-applet-config.json';
 
 const SITE_ORIGIN = 'https://aeri-store.vercel.app';
+const DEFAULT_PROJECT_ID = 'gen-lang-client-0447055008';
+const DEFAULT_DATABASE_ID =
+  'ai-studio-aeristoreelectro-bb2883d2-2e53-46e2-b5e2-4c3c4766887e';
 const PAGE_SIZE = 500;
 const MAX_PAGES = 20;
+const REQUEST_TIMEOUT_MS = 8000;
 
 interface FirestoreField {
   stringValue?: string;
@@ -25,6 +31,63 @@ interface FirestoreRunQueryRow {
   };
 }
 
+interface FirebaseRestConfig {
+  projectId: string;
+  databaseId: string;
+  apiKey: string;
+}
+
+function loadFirebaseConfig(): FirebaseRestConfig {
+  let fileConfig: Record<string, unknown> = {};
+
+  try {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      path.resolve(process.cwd(), 'firebase-applet-config.json'),
+      path.resolve(currentDir, '..', 'firebase-applet-config.json'),
+      path.resolve(currentDir, 'firebase-applet-config.json'),
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        const raw = fs.readFileSync(candidate, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          fileConfig = parsed as Record<string, unknown>;
+          break;
+        }
+      }
+    }
+  } catch {
+    // Fall back to environment variables and non-secret project defaults
+  }
+
+  const projectId =
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    (typeof fileConfig.projectId === 'string' ? fileConfig.projectId : '') ||
+    DEFAULT_PROJECT_ID;
+
+  const databaseId =
+    process.env.FIREBASE_DATABASE_ID ||
+    process.env.VITE_FIREBASE_DATABASE_ID ||
+    (typeof fileConfig.firestoreDatabaseId === 'string'
+      ? fileConfig.firestoreDatabaseId
+      : '') ||
+    DEFAULT_DATABASE_ID;
+
+  const apiKey =
+    process.env.FIREBASE_API_KEY ||
+    process.env.VITE_FIREBASE_API_KEY ||
+    (typeof fileConfig.apiKey === 'string' ? fileConfig.apiKey : '') ||
+    '';
+
+  return {
+    projectId: projectId.trim(),
+    databaseId: databaseId.trim(),
+    apiKey: apiKey.trim(),
+  };
+}
+
 function escapeXml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -41,21 +104,43 @@ function toIsoDate(raw?: string): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+async function fetchJsonWithTimeout(
+  url: string,
+  body: Record<string, unknown>
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchAllActiveProductsFromFirestore(): Promise<
   Array<{ loc: string; lastmod: string }>
 > {
-  const projectId = firebaseConfig.projectId || '';
-  const databaseId = firebaseConfig.firestoreDatabaseId || '';
-  const apiKey = firebaseConfig.apiKey || '';
+  const { projectId, databaseId, apiKey } = loadFirebaseConfig();
   if (!projectId || !databaseId) {
-    throw new Error('Missing Firebase project configuration');
+    throw new Error('Missing Firebase project or database ID');
   }
 
-  const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId
-  )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery${
-    apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''
-  }`;
+  )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+
+  // Try with API key when present, and fall back without query key if rejected
+  const candidateUrls = apiKey
+    ? [`${baseUrl}?key=${encodeURIComponent(apiKey)}`, baseUrl]
+    : [baseUrl];
 
   const urlMap = new Map<string, string>();
   let lastDocName: string | null = null;
@@ -82,26 +167,28 @@ async function fetchAllActiveProductsFromFirestore(): Promise<
       };
     }
 
-    const res = await fetch(queryUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ structuredQuery }),
-      signal: AbortSignal.timeout(8000),
-    });
+    let res: Response | null = null;
+    for (const targetUrl of candidateUrls) {
+      const attempt = await fetchJsonWithTimeout(targetUrl, { structuredQuery });
+      if (attempt.ok) {
+        res = attempt;
+        break;
+      }
+      res = attempt;
+    }
 
-    if (!res.ok) {
-      throw new Error(`Firestore runQuery failed with HTTP ${res.status}`);
+    if (!res || !res.ok) {
+      throw new Error(`Firestore runQuery failed with HTTP ${res?.status ?? 'unknown'}`);
     }
 
     const rows = (await res.json()) as FirestoreRunQueryRow[];
+    if (!Array.isArray(rows)) break;
+
     let docsInPage = 0;
     let pageLastName: string | null = null;
 
     for (const row of rows) {
-      const doc = row.document;
+      const doc = row?.document;
       if (!doc?.name) continue;
       docsInPage += 1;
       pageLastName = doc.name;
@@ -132,7 +219,7 @@ async function fetchAllActiveProductsFromFirestore(): Promise<
 
 function buildSitemapXml(entries: Array<{ loc: string; lastmod: string }>): string {
   const today = new Date().toISOString().slice(0, 10);
-  const latestProductDate = entries.reduce(
+  const latestDate = entries.reduce(
     (latest, item) => (item.lastmod > latest ? item.lastmod : latest),
     today
   );
@@ -152,7 +239,7 @@ function buildSitemapXml(entries: Array<{ loc: string; lastmod: string }>): stri
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>${SITE_ORIGIN}/</loc>
-    <lastmod>${escapeXml(latestProductDate)}</lastmod>
+    <lastmod>${escapeXml(latestDate)}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>${productXml ? `\n${productXml}` : ''}
@@ -179,12 +266,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.statusCode = 200;
     res.end(req.method === 'HEAD' ? undefined : xml);
   } catch (err) {
-    console.error('Dynamic sitemap error:', err);
-    res.statusCode = 500;
-    res.end(
-      req.method === 'HEAD'
-        ? undefined
-        : '<?xml version="1.0" encoding="UTF-8"?><error>Unable to generate sitemap</error>'
-    );
+    console.error('Dynamic sitemap Firestore fallback:', err);
+    const fallbackXml = buildSitemapXml([]);
+    res.statusCode = 200;
+    res.end(req.method === 'HEAD' ? undefined : fallbackXml);
   }
 }
