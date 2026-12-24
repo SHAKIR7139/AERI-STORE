@@ -141,9 +141,13 @@ export function getBrandDefinition(
 export function getMergedBrands(
   customBrands: string[] = [],
   products: Pick<Product, 'brand'>[] = [],
-  firestoreBrands: Brand[] = []
+  firestoreBrands: Brand[] = [],
+  hiddenBrands: string[] = []
 ): BrandDefinition[] {
   const map = new Map<string, BrandDefinition>();
+  const hiddenSet = new Set(
+    hiddenBrands.map((b) => (b || '').trim().toLowerCase()).filter(Boolean)
+  );
 
   // 1. Firestore Brands first (preserving uploaded logos & custom names)
   for (const fb of firestoreBrands) {
@@ -155,19 +159,21 @@ export function getMergedBrands(
     }
   }
 
-  // 2. Built-in 13 Default Brands (merging logo/desc if matched in Firestore)
+  // 2. Built-in Default Brands (skipping any deleted/hidden by the owner)
   for (const def of DEFAULT_BRANDS) {
     const key = def.name.toLowerCase();
+    if (hiddenSet.has(key)) continue;
     if (!map.has(key)) {
       map.set(key, getBrandDefinition(def.name, firestoreBrands));
     }
   }
 
-  // 3. Legacy customBrands strings from settings
+  // 3. Legacy customBrands strings from settings (skipping hidden)
   for (const custom of customBrands) {
     const clean = custom.trim();
     if (!clean) continue;
     const key = clean.toLowerCase();
+    if (hiddenSet.has(key)) continue;
     if (!map.has(key)) {
       map.set(key, getBrandDefinition(clean, firestoreBrands));
     }

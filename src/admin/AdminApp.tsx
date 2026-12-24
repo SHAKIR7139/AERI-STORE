@@ -59,6 +59,8 @@ import {
   deleteCategory,
   saveBrand,
   deleteBrand,
+  renameBrandAcrossProducts,
+  clearBrandFromProducts,
   saveStoreSettings,
   updateOrderFulfillment,
   deleteOrder,
@@ -362,12 +364,21 @@ export const AdminApp: React.FC = () => {
   // Brands Manager State
   const [editingBrand, setEditingBrand] = useState<Brand | null>(null);
   const [editingBrandDraft, setEditingBrandDraft] = useState<BrandDraft | null>(null);
+  const [editingBuiltinBrandName, setEditingBuiltinBrandName] = useState<string | null>(null);
   const [brandNameInput, setBrandNameInput] = useState('');
   const [brandDescInput, setBrandDescInput] = useState('');
   const [brandLogoItem, setBrandLogoItem] = useState<DraftImageItem | null>(null);
   const [brandLogoUrlInput, setBrandLogoUrlInput] = useState('');
   const [compressingBrandLogo, setCompressingBrandLogo] = useState(false);
   const [savingBrandForm, setSavingBrandForm] = useState(false);
+  const [pendingDeleteBrand, setPendingDeleteBrand] = useState<
+    | { kind: 'firestore'; brand: Brand }
+    | { kind: 'draft'; draftId: string; name: string }
+    | { kind: 'builtin'; name: string }
+    | null
+  >(null);
+  const [clearDeletedBrandFromProducts, setClearDeletedBrandFromProducts] = useState(true);
+  const [deletingBrand, setDeletingBrand] = useState(false);
   const brandLogoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Dashboard Analytics & Orders State
@@ -1770,8 +1781,19 @@ export const AdminApp: React.FC = () => {
   );
 
   const availableBrands = useMemo(
-    () => getMergedBrands(firestoreSettings.customBrands || [], firestoreProducts, firestoreBrands),
-    [firestoreSettings.customBrands, firestoreProducts, firestoreBrands]
+    () =>
+      getMergedBrands(
+        firestoreSettings.customBrands || [],
+        firestoreProducts,
+        firestoreBrands,
+        firestoreSettings.hiddenBrands || []
+      ),
+    [
+      firestoreSettings.customBrands,
+      firestoreSettings.hiddenBrands,
+      firestoreProducts,
+      firestoreBrands,
+    ]
   );
 
   interface CatalogCardItem {
@@ -2115,7 +2137,7 @@ export const AdminApp: React.FC = () => {
     setProdSize('');
     setProdVariantsInput('');
     setProdCategory(firestoreCategories[0]?.name || STARTER_CATEGORIES[0].name);
-    setProdBrand(DEFAULT_BRANDS[0].name);
+    setProdBrand(availableBrands[0]?.name || '');
     setProdFeatured(false);
     setProdActive(true);
     setProdSpecsRows([]);
@@ -2786,6 +2808,7 @@ export const AdminApp: React.FC = () => {
   const resetBrandForm = () => {
     setEditingBrand(null);
     setEditingBrandDraft(null);
+    setEditingBuiltinBrandName(null);
     setBrandNameInput('');
     setBrandDescInput('');
     setBrandLogoItem(null);
@@ -2798,6 +2821,7 @@ export const AdminApp: React.FC = () => {
   const startEditBrand = (brand: Brand) => {
     setEditingBrand(brand);
     setEditingBrandDraft(null);
+    setEditingBuiltinBrandName(null);
     setBrandNameInput(brand.name);
     setBrandDescInput(brand.description || '');
     setBrandLogoUrlInput('');
@@ -2820,10 +2844,32 @@ export const AdminApp: React.FC = () => {
   const startEditBrandDraft = (draft: BrandDraft) => {
     setEditingBrand(null);
     setEditingBrandDraft(draft);
+    setEditingBuiltinBrandName(null);
     setBrandNameInput(draft.brandData.name);
     setBrandDescInput(draft.brandData.description || '');
     setBrandLogoUrlInput('');
     setBrandLogoItem(draft.logoItem ? { ...draft.logoItem } : null);
+  };
+
+  const startEditBuiltinBrand = (defaultName: string) => {
+    const existingFb = firestoreBrands.find(
+      (b) => b.name.trim().toLowerCase() === defaultName.trim().toLowerCase()
+    );
+    if (existingFb) {
+      startEditBrand(existingFb);
+      return;
+    }
+    resetBrandForm();
+    setEditingBuiltinBrandName(defaultName);
+    setBrandNameInput(defaultName);
+  };
+
+  const getProductIdsByBrand = (brandName: string): string[] => {
+    const target = brandName.trim().toLowerCase();
+    if (!target) return [];
+    return firestoreProducts
+      .filter((p) => (p.brand || '').trim().toLowerCase() === target)
+      .map((p) => p.id);
   };
 
   const handleSelectBrandLogoFile = async (files: FileList | null) => {
@@ -2920,6 +2966,17 @@ export const AdminApp: React.FC = () => {
       const nowIso = new Date().toISOString();
       const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
+      const previousName = (
+        editingBrand?.name ||
+        editingBrandDraft?.brandData.name ||
+        editingBuiltinBrandName ||
+        ''
+      ).trim();
+      const nameChanged =
+        Boolean(previousName) && previousName.toLowerCase() !== name.toLowerCase();
+      const casingChanged =
+        Boolean(previousName) && previousName !== name;
+
       const draft: BrandDraft = {
         id: brandId,
         isNew,
@@ -2943,6 +3000,63 @@ export const AdminApp: React.FC = () => {
       };
 
       await updateBrandDraftStateAndStorage(draft);
+
+      let updatedProductsCount = 0;
+      if (onlineNow && (nameChanged || casingChanged)) {
+        const linkedIds = getProductIdsByBrand(previousName);
+        if (linkedIds.length > 0) {
+          await renameBrandAcrossProducts(linkedIds, name);
+          updatedProductsCount = linkedIds.length;
+        }
+      }
+
+      if (onlineNow) {
+        const currentCustom = firestoreSettings.customBrands || [];
+        const currentHidden = firestoreSettings.hiddenBrands || [];
+        let settingsChanged = false;
+
+        let nextCustom = currentCustom;
+        if (previousName && (nameChanged || casingChanged)) {
+          const hadOldInCustom = currentCustom.some(
+            (b) => b.trim().toLowerCase() === previousName.toLowerCase()
+          );
+          if (hadOldInCustom) {
+            nextCustom = currentCustom.map((b) =>
+              b.trim().toLowerCase() === previousName.toLowerCase() ? name : b
+            );
+            settingsChanged = true;
+          }
+        }
+
+        let nextHidden = currentHidden.filter(
+          (b) => b.trim().toLowerCase() !== name.toLowerCase()
+        );
+        if (nextHidden.length !== currentHidden.length) {
+          settingsChanged = true;
+        }
+
+        if (nameChanged) {
+          const oldWasBuiltin = DEFAULT_BRANDS.some(
+            (def) => def.name.toLowerCase() === previousName.toLowerCase()
+          );
+          if (
+            oldWasBuiltin &&
+            !nextHidden.some((b) => b.trim().toLowerCase() === previousName.toLowerCase())
+          ) {
+            nextHidden = [...nextHidden, previousName];
+            settingsChanged = true;
+          }
+        }
+
+        if (settingsChanged) {
+          await saveStoreSettings({
+            ...firestoreSettings,
+            customBrands: nextCustom,
+            hiddenBrands: nextHidden,
+          });
+        }
+      }
+
       resetBrandForm();
 
       if (!onlineNow) {
@@ -2954,6 +3068,13 @@ export const AdminApp: React.FC = () => {
         });
       } else {
         enqueueBrandDraftsForSync([draft.id]);
+        if (nameChanged || casingChanged) {
+          showToast(
+            updatedProductsCount > 0
+              ? `Renamed "${previousName}" to "${name}" and updated ${updatedProductsCount} product${updatedProductsCount === 1 ? '' : 's'}.`
+              : `Renamed "${previousName}" to "${name}".`
+          );
+        }
       }
     } catch (err: any) {
       showError(err?.message || 'Failed to save brand.');
@@ -2977,15 +3098,103 @@ export const AdminApp: React.FC = () => {
     }
   };
 
-  const handleDeleteBrand = async (brand: Brand) => {
+  const requestDeleteBrandDraft = (draft: BrandDraft) => {
+    setClearDeletedBrandFromProducts(true);
+    setPendingDeleteBrand({ kind: 'draft', draftId: draft.id, name: draft.brandData.name });
+  };
+
+  const requestDeleteBrand = (brand: Brand) => {
+    setClearDeletedBrandFromProducts(true);
+    setPendingDeleteBrand({ kind: 'firestore', brand });
+  };
+
+  const requestDeleteBuiltinBrand = (name: string) => {
+    setClearDeletedBrandFromProducts(true);
+    setPendingDeleteBrand({ kind: 'builtin', name });
+  };
+
+  const handleConfirmDeleteBrand = async () => {
+    if (!pendingDeleteBrand) return;
+    setDeletingBrand(true);
     try {
-      await deleteBrand(brand.id);
-      await deleteBrandDraft(brand.id);
-      await deleteSyncHistory(brand.id);
-      if (editingBrand?.id === brand.id) resetBrandForm();
-      showToast(`Deleted brand "${brand.name}".`);
+      const targetName =
+        pendingDeleteBrand.kind === 'firestore'
+          ? pendingDeleteBrand.brand.name
+          : pendingDeleteBrand.name;
+      const targetLower = targetName.trim().toLowerCase();
+
+      if (pendingDeleteBrand.kind === 'draft') {
+        await deleteBrandDraft(pendingDeleteBrand.draftId);
+        await deleteSyncHistory(pendingDeleteBrand.draftId);
+        const remaining = brandDraftsRef.current.filter((d) => d.id !== pendingDeleteBrand.draftId);
+        brandDraftsRef.current = remaining;
+        setBrandDrafts(remaining);
+        setSyncHistory((prev) => prev.filter((e) => e.id !== pendingDeleteBrand.draftId));
+        if (editingBrandDraft?.id === pendingDeleteBrand.draftId) resetBrandForm();
+      } else if (pendingDeleteBrand.kind === 'firestore') {
+        await deleteBrand(pendingDeleteBrand.brand.id);
+        await deleteBrandDraft(pendingDeleteBrand.brand.id);
+        await deleteSyncHistory(pendingDeleteBrand.brand.id);
+        if (editingBrand?.id === pendingDeleteBrand.brand.id) resetBrandForm();
+      } else if (editingBuiltinBrandName?.toLowerCase() === targetLower) {
+        resetBrandForm();
+      }
+
+      // Clean up linked products if checked
+      let clearedProductsCount = 0;
+      if (clearDeletedBrandFromProducts) {
+        const linkedIds = getProductIdsByBrand(targetName);
+        if (linkedIds.length > 0) {
+          await clearBrandFromProducts(linkedIds);
+          clearedProductsCount = linkedIds.length;
+        }
+      }
+
+      // Remove from customBrands and hide built-in default brands so they stay deleted
+      const currentCustom = firestoreSettings.customBrands || [];
+      const currentHidden = firestoreSettings.hiddenBrands || [];
+      const nextCustom = currentCustom.filter((b) => b.trim().toLowerCase() !== targetLower);
+      const isBuiltin = DEFAULT_BRANDS.some((def) => def.name.toLowerCase() === targetLower);
+      let nextHidden = currentHidden;
+      if (
+        isBuiltin &&
+        !currentHidden.some((b) => b.trim().toLowerCase() === targetLower)
+      ) {
+        const canonicalBuiltin =
+          DEFAULT_BRANDS.find((def) => def.name.toLowerCase() === targetLower)?.name || targetName;
+        nextHidden = [...currentHidden, canonicalBuiltin];
+      }
+
+      if (nextCustom.length !== currentCustom.length || nextHidden.length !== currentHidden.length) {
+        await saveStoreSettings({
+          ...firestoreSettings,
+          customBrands: nextCustom,
+          hiddenBrands: nextHidden,
+        });
+      }
+
+      setPendingDeleteBrand(null);
+      showToast(
+        clearedProductsCount > 0
+          ? `Deleted brand "${targetName}" and removed it from ${clearedProductsCount} product${clearedProductsCount === 1 ? '' : 's'}.`
+          : `Deleted brand "${targetName}".`
+      );
     } catch (err: any) {
       showError(err?.message || 'Failed to delete brand.');
+    } finally {
+      setDeletingBrand(false);
+    }
+  };
+
+  const handleRestoreHiddenBuiltinBrands = async () => {
+    try {
+      await saveStoreSettings({
+        ...firestoreSettings,
+        hiddenBrands: [],
+      });
+      showToast('Built-in brands restored.');
+    } catch (err: any) {
+      showError(err?.message || 'Failed to restore built-in brands.');
     }
   };
 
@@ -5083,13 +5292,15 @@ export const AdminApp: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <div>
                         <h2 className="text-sm font-bold text-slate-900">
-                          {editingBrand || editingBrandDraft ? 'Edit Brand' : 'Add Brand'}
+                          {editingBrand || editingBrandDraft || editingBuiltinBrandName
+                            ? 'Edit / Rename Brand'
+                            : 'Add Brand'}
                         </h2>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Logos auto-compress to &le;500px JPG (&le;150KB). Works offline too.
+                          Renaming updates linked products automatically. Logos auto-compress to &le;500px JPG.
                         </p>
                       </div>
-                      {(editingBrand || editingBrandDraft) && (
+                      {(editingBrand || editingBrandDraft || editingBuiltinBrandName) && (
                         <button
                           type="button"
                           onClick={resetBrandForm}
@@ -5226,7 +5437,7 @@ export const AdminApp: React.FC = () => {
                           ? 'Saving...'
                           : !isOnline
                           ? 'Save Brand Offline'
-                          : editingBrand || editingBrandDraft
+                          : editingBrand || editingBrandDraft || editingBuiltinBrandName
                           ? 'Update & Publish Brand'
                           : 'Add & Publish Brand'}
                       </span>
@@ -5287,8 +5498,9 @@ export const AdminApp: React.FC = () => {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => handleDeleteBrandDraft(bd.id)}
+                                    onClick={() => requestDeleteBrandDraft(bd)}
                                     aria-label={`Delete ${bd.brandData.name}`}
+                                    title={`Delete ${bd.brandData.name}`}
                                     className="min-h-[38px] min-w-[38px] p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-rose-600 flex items-center justify-center"
                                   >
                                     <Trash2 className="w-4 h-4" />
@@ -5338,7 +5550,16 @@ export const AdminApp: React.FC = () => {
                                         {brand.name}
                                       </p>
                                       <p className="text-xs text-slate-500 truncate mt-0.5">
-                                        {brand.description || brand.slug}
+                                        {(() => {
+                                          const count = getProductIdsByBrand(brand.name).length;
+                                          const countLabel =
+                                            count === 0
+                                              ? 'No products'
+                                              : `${count} product${count === 1 ? '' : 's'}`;
+                                          return brand.description
+                                            ? `${brand.description} · ${countLabel}`
+                                            : `${brand.slug} · ${countLabel}`;
+                                        })()}
                                       </p>
                                     </div>
                                   </div>
@@ -5347,15 +5568,17 @@ export const AdminApp: React.FC = () => {
                                     <button
                                       type="button"
                                       onClick={() => startEditBrand(brand)}
-                                      aria-label={`Edit ${brand.name}`}
+                                      aria-label={`Edit or rename ${brand.name}`}
+                                      title={`Edit or rename ${brand.name}`}
                                       className="min-h-[38px] min-w-[38px] p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-indigo-600 flex items-center justify-center"
                                     >
                                       <Edit3 className="w-4 h-4" />
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => handleDeleteBrand(brand)}
+                                      onClick={() => requestDeleteBrand(brand)}
                                       aria-label={`Delete ${brand.name}`}
+                                      title={`Delete ${brand.name}`}
                                       className="min-h-[38px] min-w-[38px] p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-rose-600 flex items-center justify-center"
                                     >
                                       <Trash2 className="w-4 h-4" />
@@ -5370,58 +5593,171 @@ export const AdminApp: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Built-in Brands Quick Logo Setup */}
-                    <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
-                      <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                          Built-in Brands (Quick Logo Setup)
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Click any brand without a custom logo yet to pre-fill the form and upload its logo.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {DEFAULT_BRANDS.map((def) => {
-                          const hasCustom =
-                            firestoreBrands.some((b) => b.name.toLowerCase() === def.name.toLowerCase()) ||
-                            brandDrafts.some((d) => d.brandData.name.toLowerCase() === def.name.toLowerCase());
-                          return (
-                            <button
-                              key={def.name}
-                              type="button"
-                              onClick={() => {
-                                const existingFb = firestoreBrands.find(
-                                  (b) => b.name.toLowerCase() === def.name.toLowerCase()
+                    {/* Built-in Brands Management (Rename / Upload Logo / Delete) */}
+                    {(() => {
+                      const hiddenSet = new Set(
+                        (firestoreSettings.hiddenBrands || []).map((b) => b.trim().toLowerCase())
+                      );
+                      const visibleBuiltins = DEFAULT_BRANDS.filter(
+                        (def) =>
+                          !hiddenSet.has(def.name.toLowerCase()) &&
+                          !firestoreBrands.some(
+                            (b) => b.name.trim().toLowerCase() === def.name.toLowerCase()
+                          ) &&
+                          !brandDrafts.some(
+                            (d) => d.brandData.name.trim().toLowerCase() === def.name.toLowerCase()
+                          )
+                      );
+                      const hiddenCount = (firestoreSettings.hiddenBrands || []).length;
+                      return (
+                        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                                Built-in Brands ({visibleBuiltins.length})
+                              </h3>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                Edit to rename or upload a logo, or delete to hide from your store and sitemap.
+                              </p>
+                            </div>
+                            {hiddenCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={handleRestoreHiddenBuiltinBrands}
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 transition"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                                <span>Restore Hidden ({hiddenCount})</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {visibleBuiltins.length === 0 ? (
+                            <p className="text-xs text-slate-500 py-2">
+                              All built-in brands are either customized above or deleted.
+                            </p>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {visibleBuiltins.map((def) => {
+                                const linkedCount = getProductIdsByBrand(def.name).length;
+                                return (
+                                  <div
+                                    key={def.name}
+                                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/70"
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <BrandLogoMark brandName={def.name} size="xs" />
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-slate-800 truncate">
+                                          {def.name}
+                                        </p>
+                                        {linkedCount > 0 && (
+                                          <p className="text-[11px] text-slate-500">
+                                            {linkedCount} product{linkedCount === 1 ? '' : 's'}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditBuiltinBrand(def.name)}
+                                        aria-label={`Edit or rename ${def.name}`}
+                                        title={`Edit or rename ${def.name}`}
+                                        className="min-h-[32px] min-w-[32px] p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-indigo-600 flex items-center justify-center transition"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => requestDeleteBuiltinBrand(def.name)}
+                                        aria-label={`Delete ${def.name}`}
+                                        title={`Delete ${def.name}`}
+                                        className="min-h-[32px] min-w-[32px] p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 flex items-center justify-center transition"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
                                 );
-                                if (existingFb) {
-                                  startEditBrand(existingFb);
-                                } else {
-                                  resetBrandForm();
-                                  setBrandNameInput(def.name);
-                                }
-                              }}
-                              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 transition ${
-                                hasCustom
-                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-indigo-50 hover:border-indigo-300'
-                              }`}
-                            >
-                              <BrandLogoMark
-                                brandName={def.name}
-                                logoUrl={
-                                  firestoreBrands.find(
-                                    (b) => b.name.toLowerCase() === def.name.toLowerCase()
-                                  )?.logo
-                                }
-                                size="xs"
-                              />
-                              <span>{def.name}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
+
+                  {pendingDeleteBrand && (() => {
+                    const targetName =
+                      pendingDeleteBrand.kind === 'firestore'
+                        ? pendingDeleteBrand.brand.name
+                        : pendingDeleteBrand.name;
+                    const linkedCount = getProductIdsByBrand(targetName).length;
+                    return (
+                      <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={`Delete brand ${targetName}`}
+                        className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+                      >
+                        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-4">
+                          <div className="flex items-start gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                              <Trash2 className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-bold text-slate-900">
+                                Delete Brand &ldquo;{targetName}&rdquo;?
+                              </h3>
+                              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                                {pendingDeleteBrand.kind === 'builtin'
+                                  ? 'This built-in brand will be removed from your store filters, brand list, and sitemap. You can restore it later if needed.'
+                                  : 'This brand will be permanently removed from your store, storefront filters, and sitemap.'}
+                              </p>
+                            </div>
+                          </div>
+
+                          {linkedCount > 0 && (
+                            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={clearDeletedBrandFromProducts}
+                                onChange={(e) => setClearDeletedBrandFromProducts(e.target.checked)}
+                                className="mt-0.5 rounded border-amber-400 text-indigo-600 focus:ring-indigo-600"
+                              />
+                              <span className="text-xs text-amber-900 leading-relaxed">
+                                Also remove &ldquo;{targetName}&rdquo; from{' '}
+                                <strong>
+                                  {linkedCount} linked product{linkedCount === 1 ? '' : 's'}
+                                </strong>{' '}
+                                so it does not keep appearing on the storefront.
+                              </span>
+                            </label>
+                          )}
+
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={deletingBrand}
+                              onClick={() => setPendingDeleteBrand(null)}
+                              className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-60"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingBrand}
+                              onClick={handleConfirmDeleteBrand}
+                              className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition disabled:opacity-60"
+                            >
+                              {deletingBrand ? 'Deleting...' : 'Delete Brand'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

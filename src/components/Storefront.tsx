@@ -346,7 +346,12 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const compareProducts = compareIds
     .map((id) => visibleProducts.find((p) => p.id === id))
     .filter((p): p is Product => Boolean(p));
-  const mergedBrands = getMergedBrands(settings.customBrands || [], visibleProducts, brands);
+  const mergedBrands = getMergedBrands(
+    settings.customBrands || [],
+    visibleProducts,
+    brands,
+    settings.hiddenBrands || []
+  );
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const isSearching = normalizedSearch.length > 0;
 

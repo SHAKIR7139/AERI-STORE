@@ -412,8 +412,17 @@ app.get("/sitemap.xml", async (req, res) => {
   res.setHeader("CDN-Cache-Control", "no-store");
   res.setHeader("Vercel-CDN-Cache-Control", "no-store");
 
+  const siteOrigin = "https://aeri-store.vercel.app";
+  const policyPages = ["about", "shipping", "returns", "privacy", "terms", "faq"];
+
+  const slugify = (val: string) =>
+    val
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
   try {
-    const siteOrigin = "https://aeri-store.vercel.app";
     const cfg = getFirebaseRestConfig();
     const projectId =
       process.env.FIREBASE_PROJECT_ID ||
@@ -428,118 +437,230 @@ app.get("/sitemap.xml", async (req, res) => {
       process.env.VITE_FIREBASE_API_KEY ||
       cfg.apiKey;
 
-    const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       projectId
-    )}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
-    const candidateUrls = apiKey
-      ? [`${baseUrl}?key=${encodeURIComponent(apiKey)}`, baseUrl]
-      : [baseUrl];
+    )}/databases/${encodeURIComponent(databaseId)}/documents`;
 
-    const pageSize = 500;
-    const maxPages = 20;
-    const urlMap = new Map<string, string>();
-    let lastDocName: string | null = null;
+    const queryCollection = async (collectionId: string, fieldPaths: string[]) => {
+      const runQueryUrl = `${baseDocsUrl}:runQuery`;
+      const candidateUrls = apiKey
+        ? [`${runQueryUrl}?key=${encodeURIComponent(apiKey)}`, runQueryUrl]
+        : [runQueryUrl];
+      const docs: Array<{
+        name?: string;
+        createTime?: string;
+        updateTime?: string;
+        fields?: Record<string, any>;
+      }> = [];
+      let lastDocName: string | null = null;
+      const pageSize = 500;
 
-    for (let page = 0; page < maxPages; page += 1) {
-      const structuredQuery: Record<string, unknown> = {
-        from: [{ collectionId: "products" }],
-        select: {
-          fields: [
-            { fieldPath: "id" },
-            { fieldPath: "slug" },
-            { fieldPath: "active" },
-            { fieldPath: "updatedAt" },
-          ],
-        },
-        orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }],
-        limit: pageSize,
-      };
-      if (lastDocName) {
-        structuredQuery.startAt = {
-          values: [{ referenceValue: lastDocName }],
-          before: false,
+      for (let page = 0; page < 20; page += 1) {
+        const structuredQuery: Record<string, unknown> = {
+          from: [{ collectionId }],
+          select: { fields: fieldPaths.map((fieldPath) => ({ fieldPath })) },
+          orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }],
+          limit: pageSize,
         };
-      }
+        if (lastDocName) {
+          structuredQuery.startAt = {
+            values: [{ referenceValue: lastDocName }],
+            before: false,
+          };
+        }
 
-      let upstream: Response | null = null;
+        let upstream: Response | null = null;
+        for (const targetUrl of candidateUrls) {
+          const attempt = await fetch(targetUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({ structuredQuery }),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (attempt.ok) {
+            upstream = attempt;
+            break;
+          }
+          upstream = attempt;
+        }
+        if (!upstream || !upstream.ok) {
+          throw new Error(`Firestore ${collectionId} failed: HTTP ${upstream?.status ?? "unknown"}`);
+        }
+        const rows = (await upstream.json()) as Array<{ document?: any }>;
+        if (!Array.isArray(rows)) break;
+        let docsInPage = 0;
+        let pageLastName: string | null = null;
+        for (const row of rows) {
+          if (!row?.document?.name) continue;
+          docsInPage += 1;
+          pageLastName = row.document.name;
+          docs.push(row.document);
+        }
+        if (docsInPage < pageSize || !pageLastName) break;
+        lastDocName = pageLastName;
+      }
+      return docs;
+    };
+
+    const fetchSettingsMeta = async () => {
+      const settingsUrl = `${baseDocsUrl}/settings/store`;
+      const candidateUrls = apiKey
+        ? [`${settingsUrl}?key=${encodeURIComponent(apiKey)}`, settingsUrl]
+        : [settingsUrl];
       for (const targetUrl of candidateUrls) {
         const attempt = await fetch(targetUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({ structuredQuery }),
+          method: "GET",
+          headers: { Accept: "application/json" },
           signal: AbortSignal.timeout(8000),
         });
-        if (attempt.ok) {
-          upstream = attempt;
-          break;
-        }
-        upstream = attempt;
-      }
-
-      if (!upstream || !upstream.ok) {
-        throw new Error(`Firestore runQuery failed with HTTP ${upstream?.status ?? "unknown"}`);
-      }
-
-      const rows = (await upstream.json()) as Array<{
-        document?: {
-          name?: string;
-          createTime?: string;
-          updateTime?: string;
-          fields?: {
-            id?: { stringValue?: string };
-            slug?: { stringValue?: string };
-            active?: { booleanValue?: boolean };
-            updatedAt?: { timestampValue?: string };
-          };
+        if (!attempt.ok) continue;
+        const doc: any = await attempt.json();
+        const hiddenValues = doc?.fields?.hiddenBrands?.arrayValue?.values || [];
+        return {
+          lastmod: toSitemapDate(
+            doc?.fields?.updatedAt?.timestampValue || doc?.updateTime || doc?.createTime
+          ),
+          hiddenBrands: new Set<string>(
+            hiddenValues
+              .map((v: any) => String(v?.stringValue || "").trim().toLowerCase())
+              .filter(Boolean)
+          ),
         };
-      }>;
-
-      let docsInPage = 0;
-      let pageLastName: string | null = null;
-
-      for (const row of rows) {
-        const doc = row?.document;
-        if (!doc?.name) continue;
-        docsInPage += 1;
-        pageLastName = doc.name;
-
-        if (doc.fields?.active?.booleanValue === false) continue;
-
-        const docId = doc.name.split("/").pop() || "";
-        const slugOrId =
-          doc.fields?.slug?.stringValue?.trim() ||
-          doc.fields?.id?.stringValue?.trim() ||
-          docId;
-        if (!slugOrId) continue;
-
-        const loc = `${siteOrigin}/?product=${encodeURIComponent(slugOrId)}`;
-        const lastmod = toSitemapDate(
-          doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
-        );
-        urlMap.set(loc, lastmod);
       }
+      return {
+        lastmod: new Date().toISOString().slice(0, 10),
+        hiddenBrands: new Set<string>(),
+      };
+    };
 
-      if (docsInPage < pageSize || !pageLastName) break;
-      lastDocName = pageLastName;
+    const [productsRes, categoriesRes, brandsRes, settingsRes] = await Promise.allSettled([
+      queryCollection("products", ["id", "slug", "brand", "category", "active", "updatedAt"]),
+      queryCollection("categories", ["id", "name", "slug", "updatedAt"]),
+      queryCollection("brands", ["id", "name", "slug", "updatedAt"]),
+      fetchSettingsMeta(),
+    ]);
+
+    if (
+      productsRes.status === "rejected" &&
+      categoriesRes.status === "rejected" &&
+      brandsRes.status === "rejected" &&
+      settingsRes.status === "rejected"
+    ) {
+      throw productsRes.reason || new Error("All Firestore sitemap queries failed");
+    }
+
+    const productDocs = productsRes.status === "fulfilled" ? productsRes.value : [];
+    const categoryDocs = categoriesRes.status === "fulfilled" ? categoriesRes.value : [];
+    const brandDocs = brandsRes.status === "fulfilled" ? brandsRes.value : [];
+    const settingsMeta =
+      settingsRes.status === "fulfilled"
+        ? settingsRes.value
+        : { lastmod: new Date().toISOString().slice(0, 10), hiddenBrands: new Set<string>() };
+
+    const entryMap = new Map<
+      string,
+      { loc: string; lastmod: string; changefreq: string; priority: string }
+    >();
+    const addEntry = (loc: string, lastmod: string, changefreq: string, priority: string) => {
+      const existing = entryMap.get(loc);
+      if (!existing || lastmod > existing.lastmod) {
+        entryMap.set(loc, { loc, lastmod, changefreq, priority });
+      }
+    };
+
+    for (const doc of productDocs) {
+      if (doc.fields?.active?.booleanValue === false) continue;
+      const docId = doc.name?.split("/").pop() || "";
+      const slugOrId =
+        doc.fields?.slug?.stringValue?.trim() ||
+        doc.fields?.id?.stringValue?.trim() ||
+        docId;
+      if (!slugOrId) continue;
+      const lastmod = toSitemapDate(
+        doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
+      );
+      addEntry(`${siteOrigin}/?product=${encodeURIComponent(slugOrId)}`, lastmod, "weekly", "0.8");
+    }
+
+    const seenCategoryKeys = new Set<string>();
+    for (const doc of categoryDocs) {
+      const name = doc.fields?.name?.stringValue?.trim() || "";
+      const slug = doc.fields?.slug?.stringValue?.trim() || slugify(name);
+      if (!slug) continue;
+      seenCategoryKeys.add(slug.toLowerCase());
+      if (name) seenCategoryKeys.add(name.toLowerCase());
+      const lastmod = toSitemapDate(
+        doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
+      );
+      addEntry(`${siteOrigin}/?category=${encodeURIComponent(slug)}`, lastmod, "weekly", "0.7");
+    }
+    for (const doc of productDocs) {
+      if (doc.fields?.active?.booleanValue === false) continue;
+      const catName = doc.fields?.category?.stringValue?.trim() || "";
+      const catSlug = slugify(catName);
+      if (!catSlug || seenCategoryKeys.has(catSlug) || seenCategoryKeys.has(catName.toLowerCase())) {
+        continue;
+      }
+      seenCategoryKeys.add(catSlug);
+      const lastmod = toSitemapDate(
+        doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
+      );
+      addEntry(`${siteOrigin}/?category=${encodeURIComponent(catSlug)}`, lastmod, "weekly", "0.7");
+    }
+
+    const seenBrandKeys = new Set<string>();
+    for (const doc of brandDocs) {
+      const name = doc.fields?.name?.stringValue?.trim() || "";
+      const slug = doc.fields?.slug?.stringValue?.trim() || slugify(name);
+      if (!slug) continue;
+      if (name && settingsMeta.hiddenBrands.has(name.toLowerCase())) continue;
+      seenBrandKeys.add(slug.toLowerCase());
+      if (name) seenBrandKeys.add(name.toLowerCase());
+      const lastmod = toSitemapDate(
+        doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
+      );
+      addEntry(`${siteOrigin}/?brand=${encodeURIComponent(slug)}`, lastmod, "weekly", "0.7");
+    }
+    for (const doc of productDocs) {
+      if (doc.fields?.active?.booleanValue === false) continue;
+      const brandName = doc.fields?.brand?.stringValue?.trim() || "";
+      const brandSlug = slugify(brandName);
+      if (
+        !brandSlug ||
+        settingsMeta.hiddenBrands.has(brandName.toLowerCase()) ||
+        seenBrandKeys.has(brandSlug) ||
+        seenBrandKeys.has(brandName.toLowerCase())
+      ) {
+        continue;
+      }
+      seenBrandKeys.add(brandSlug);
+      const lastmod = toSitemapDate(
+        doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
+      );
+      addEntry(`${siteOrigin}/?brand=${encodeURIComponent(brandSlug)}`, lastmod, "weekly", "0.7");
+    }
+
+    for (const page of policyPages) {
+      addEntry(`${siteOrigin}/?page=${encodeURIComponent(page)}`, settingsMeta.lastmod, "monthly", "0.5");
     }
 
     const today = new Date().toISOString().slice(0, 10);
-    const entries = Array.from(urlMap.entries());
+    const entries = Array.from(entryMap.values());
     const latestDate = entries.reduce(
-      (latest, [, date]) => (date > latest ? date : latest),
+      (latest, item) => (item.lastmod > latest ? item.lastmod : latest),
       today
     );
 
-    const productEntries = entries
+    const urlEntries = entries
       .map(
-        ([loc, lastmod]) => `  <url>
-    <loc>${escapeXmlValue(loc)}</loc>
-    <lastmod>${escapeXmlValue(lastmod)}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
+        (entry) => `  <url>
+    <loc>${escapeXmlValue(entry.loc)}</loc>
+    <lastmod>${escapeXmlValue(entry.lastmod)}</lastmod>
+    <changefreq>${entry.changefreq}</changefreq>
+    <priority>${entry.priority}</priority>
   </url>`
       )
       .join("\n");
@@ -551,7 +672,7 @@ app.get("/sitemap.xml", async (req, res) => {
     <lastmod>${escapeXmlValue(latestDate)}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
-  </url>${productEntries ? `\n${productEntries}` : ""}
+  </url>${urlEntries ? `\n${urlEntries}` : ""}
 </urlset>
 `;
 
@@ -562,7 +683,7 @@ app.get("/sitemap.xml", async (req, res) => {
     const fallbackXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://aeri-store.vercel.app/</loc>
+    <loc>${siteOrigin}/</loc>
     <lastmod>${today}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>

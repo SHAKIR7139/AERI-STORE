@@ -97,14 +97,70 @@ export function applyHomeSeo(settings?: StoreSettings): void {
 export function applyPolicySeo(
   sectionTitle: string,
   sectionDescription: string,
-  hash: string,
+  pageKey: string,
   settings?: StoreSettings
 ): void {
   if (typeof document === 'undefined') return;
   const storeName = (settings?.storeName || 'Aeri Store').trim();
   const title = `${sectionTitle} — ${storeName}`;
   const description = clampDescription(sectionDescription);
-  const canonical = `${getSiteOrigin()}/${hash}`;
+  const canonical = `${DEFAULT_SITE_ORIGIN}/?page=${encodeURIComponent(pageKey)}`;
+
+  document.title = title;
+  setMetaTag('name', 'description', description);
+  setMetaTag('name', 'robots', 'index, follow');
+  setCanonicalUrl(canonical);
+  setMetaTag('property', 'og:type', 'website');
+  setMetaTag('property', 'og:title', title);
+  setMetaTag('property', 'og:description', description);
+  setMetaTag('property', 'og:url', canonical);
+  setMetaTag('property', 'og:image', DEFAULT_OG_IMAGE);
+  setMetaTag('name', 'twitter:title', title);
+  setMetaTag('name', 'twitter:description', description);
+  setMetaTag('name', 'twitter:image', DEFAULT_OG_IMAGE);
+  setJsonLd('product', null);
+}
+
+export function applyCategorySeo(
+  categoryName: string,
+  categorySlug: string,
+  settings?: StoreSettings
+): void {
+  if (typeof document === 'undefined') return;
+  const storeName = (settings?.storeName || 'Aeri Store').trim();
+  const title = `${categoryName} in Pakistan | ${storeName.toUpperCase()}`;
+  const description = clampDescription(
+    `Shop ${categoryName} online at ${storeName} in Hyderabad with fast Cash on Delivery and 7-day checking warranty.`
+  );
+  const canonical = `${DEFAULT_SITE_ORIGIN}/?category=${encodeURIComponent(categorySlug)}`;
+
+  document.title = title;
+  setMetaTag('name', 'description', description);
+  setMetaTag('name', 'robots', 'index, follow');
+  setCanonicalUrl(canonical);
+  setMetaTag('property', 'og:type', 'website');
+  setMetaTag('property', 'og:title', title);
+  setMetaTag('property', 'og:description', description);
+  setMetaTag('property', 'og:url', canonical);
+  setMetaTag('property', 'og:image', DEFAULT_OG_IMAGE);
+  setMetaTag('name', 'twitter:title', title);
+  setMetaTag('name', 'twitter:description', description);
+  setMetaTag('name', 'twitter:image', DEFAULT_OG_IMAGE);
+  setJsonLd('product', null);
+}
+
+export function applyBrandSeo(
+  brandName: string,
+  brandSlug: string,
+  settings?: StoreSettings
+): void {
+  if (typeof document === 'undefined') return;
+  const storeName = (settings?.storeName || 'Aeri Store').trim();
+  const title = `${brandName} Products in Pakistan | ${storeName.toUpperCase()}`;
+  const description = clampDescription(
+    `Browse original ${brandName} products at ${storeName} in Hyderabad with Cash on Delivery and 7-day checking warranty.`
+  );
+  const canonical = `${DEFAULT_SITE_ORIGIN}/?brand=${encodeURIComponent(brandSlug)}`;
 
   document.title = title;
   setMetaTag('name', 'description', description);

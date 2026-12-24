@@ -56,6 +56,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     },
   },
   customBrands: [],
+  hiddenBrands: [],
   promoCodes: [],
 };
 

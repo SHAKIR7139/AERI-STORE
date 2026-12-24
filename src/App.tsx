@@ -24,7 +24,13 @@ import {
 } from './utils/storeSync';
 import { trackMetaAddToCart, trackMetaInitiateCheckout } from './utils/metaPixel';
 import { syncDocumentFavicon } from './utils/faviconSync';
-import { applyHomeSeo, applyPolicySeo, applyCheckoutSeo } from './utils/seo';
+import {
+  applyHomeSeo,
+  applyPolicySeo,
+  applyCategorySeo,
+  applyBrandSeo,
+  applyCheckoutSeo,
+} from './utils/seo';
 import { Navbar } from './components/Navbar';
 import { Storefront } from './components/Storefront';
 import { CartDrawer } from './components/CartDrawer';
@@ -58,14 +64,39 @@ const POLICY_TO_HASH: Record<StoreInfoSection, string> = {
   faq: '#faq',
 };
 
+const VALID_POLICY_PAGES = new Set<StoreInfoSection>([
+  'about',
+  'shipping',
+  'returns',
+  'privacy',
+  'terms',
+  'faq',
+]);
+
+function slugifySeoParam(raw: string): string {
+  return raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 function CustomerStorefrontApp() {
+  const initialQueryParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const rawPageParam = initialQueryParams?.get('page')?.trim().toLowerCase() || '';
+  const initialQueryPolicy = VALID_POLICY_PAGES.has(rawPageParam as StoreInfoSection)
+    ? (rawPageParam as StoreInfoSection)
+    : undefined;
   const initialHashSection =
     typeof window !== 'undefined' ? HASH_TO_POLICY[window.location.hash] : undefined;
+  const initialPolicySection = initialQueryPolicy || initialHashSection;
+
   const [currentView, setCurrentView] = useState<'storefront' | 'checkout' | 'policy'>(
-    initialHashSection ? 'policy' : 'storefront'
+    initialPolicySection ? 'policy' : 'storefront'
   );
   const [policySection, setPolicySection] = useState<StoreInfoSection>(
-    initialHashSection || 'shipping'
+    initialPolicySection || 'shipping'
   );
 
   const [searchQuery, setSearchQuery] = useState(() => {
@@ -74,6 +105,8 @@ function CustomerStorefrontApp() {
   });
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedBrand, setSelectedBrand] = useState('all');
+  const appliedInitialCategoryRef = useRef(false);
+  const appliedInitialBrandRef = useRef(false);
 
   const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
   const [firestoreCategories, setFirestoreCategories] = useState<Category[]>([]);
@@ -252,6 +285,67 @@ function CustomerStorefrontApp() {
     [firestoreCategories, serverPublic]
   );
 
+  // Resolve initial ?category=<slugOrName> once catalog categories load
+  useEffect(() => {
+    if (appliedInitialCategoryRef.current || typeof window === 'undefined') return;
+    const rawCat = new URLSearchParams(window.location.search).get('category')?.trim();
+    if (!rawCat) {
+      appliedInitialCategoryRef.current = true;
+      return;
+    }
+    const target = rawCat.toLowerCase();
+    const targetSlug = slugifySeoParam(rawCat);
+    const match = categories.find(
+      (c) =>
+        c.name.trim().toLowerCase() === target ||
+        (c.slug || '').trim().toLowerCase() === targetSlug ||
+        slugifySeoParam(c.name) === targetSlug
+    );
+    if (match) {
+      setSelectedCategory(match.name);
+      appliedInitialCategoryRef.current = true;
+    }
+  }, [categories]);
+
+  // Resolve initial ?brand=<slugOrName> once brands/products load
+  useEffect(() => {
+    if (appliedInitialBrandRef.current || typeof window === 'undefined') return;
+    const rawBrand = new URLSearchParams(window.location.search).get('brand')?.trim();
+    if (!rawBrand) {
+      appliedInitialBrandRef.current = true;
+      return;
+    }
+    const target = rawBrand.toLowerCase();
+    const targetSlug = slugifySeoParam(rawBrand);
+    const hiddenSet = new Set(
+      (settings.hiddenBrands || []).map((b) => b.trim().toLowerCase())
+    );
+    const fbMatch = firestoreBrands.find(
+      (b) =>
+        !hiddenSet.has(b.name.trim().toLowerCase()) &&
+        (b.name.trim().toLowerCase() === target ||
+          (b.slug || '').trim().toLowerCase() === targetSlug ||
+          slugifySeoParam(b.name) === targetSlug)
+    );
+    if (fbMatch) {
+      setSelectedBrand(fbMatch.name);
+      appliedInitialBrandRef.current = true;
+      return;
+    }
+    const prodMatch = products.find((p) => {
+      const b = (p.brand || '').trim();
+      return (
+        b &&
+        !hiddenSet.has(b.toLowerCase()) &&
+        (b.toLowerCase() === target || slugifySeoParam(b) === targetSlug)
+      );
+    });
+    if (prodMatch?.brand) {
+      setSelectedBrand(prodMatch.brand);
+      appliedInitialBrandRef.current = true;
+    }
+  }, [firestoreBrands, products, settings.hiddenBrands]);
+
   // Sync browser page title, favicon & view-level SEO metadata
   useEffect(() => {
     void syncDocumentFavicon(settings.logo);
@@ -287,11 +381,33 @@ function CustomerStorefrontApp() {
         },
       };
       const meta = policyMeta[policySection];
-      applyPolicySeo(meta.title, meta.desc, POLICY_TO_HASH[policySection], settings);
+      applyPolicySeo(meta.title, meta.desc, policySection, settings);
+      return;
+    }
+    if (selectedCategory !== 'all') {
+      const matchedCat = categories.find(
+        (c) => c.name.trim().toLowerCase() === selectedCategory.trim().toLowerCase()
+      );
+      applyCategorySeo(
+        matchedCat?.name || selectedCategory,
+        matchedCat?.slug || slugifySeoParam(selectedCategory),
+        settings
+      );
+      return;
+    }
+    if (selectedBrand !== 'all') {
+      const matchedBrand = firestoreBrands.find(
+        (b) => b.name.trim().toLowerCase() === selectedBrand.trim().toLowerCase()
+      );
+      applyBrandSeo(
+        matchedBrand?.name || selectedBrand,
+        matchedBrand?.slug || slugifySeoParam(selectedBrand),
+        settings
+      );
       return;
     }
     applyHomeSeo(settings);
-  }, [settings, currentView, policySection]);
+  }, [settings, currentView, policySection, selectedCategory, selectedBrand, categories, firestoreBrands]);
 
   // Keep cart items aligned with live catalog and aggregate stock limit per productId
   useEffect(() => {
@@ -549,15 +665,19 @@ function CustomerStorefrontApp() {
     setPolicySection(section);
     setCurrentView('policy');
     if (typeof window !== 'undefined') {
-      window.history.replaceState(null, '', POLICY_TO_HASH[section]);
+      window.history.replaceState(null, '', `/?page=${encodeURIComponent(section)}`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
   const goBackToStore = () => {
     setCurrentView('storefront');
-    if (typeof window !== 'undefined' && window.location.hash) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('page');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+      window.history.replaceState(null, '', nextUrl);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

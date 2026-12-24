@@ -409,6 +409,9 @@ export function subscribeStoreSettings(
         customBrands: Array.isArray(data.customBrands)
           ? data.customBrands.map(String).map((b) => b.trim()).filter(Boolean)
           : [],
+        hiddenBrands: Array.isArray(data.hiddenBrands)
+          ? data.hiddenBrands.map(String).map((b) => b.trim()).filter(Boolean)
+          : [],
         promoCodes: Array.isArray(data.promoCodes)
           ? data.promoCodes
               .filter((p: any) => p && typeof p === 'object' && p.code)
@@ -1640,6 +1643,23 @@ export async function saveStoreSettings(settings: StoreSettings): Promise<void> 
       payload.customBrands = cleanBrands;
     }
   }
+  if (Array.isArray(settings.hiddenBrands) && settings.hiddenBrands.length > 0) {
+    const seenHidden = new Set<string>();
+    const cleanHidden: string[] = [];
+    for (const raw of settings.hiddenBrands) {
+      const clean = clampStr(raw, 80);
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!seenHidden.has(key)) {
+        seenHidden.add(key);
+        cleanHidden.push(clean);
+      }
+      if (cleanHidden.length >= 50) break;
+    }
+    if (cleanHidden.length > 0) {
+      payload.hiddenBrands = cleanHidden;
+    }
+  }
   if (Array.isArray(settings.promoCodes) && settings.promoCodes.length > 0) {
     const seenCodes = new Set<string>();
     const cleanPromos: PromoCode[] = [];
@@ -1700,6 +1720,50 @@ export async function updateProductsActiveBatch(
       for (const id of chunk) {
         batch.update(doc(db, 'products', id), {
           active,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'products');
+  }
+}
+
+export async function renameBrandAcrossProducts(
+  productIds: string[],
+  newBrandName: string
+): Promise<void> {
+  const cleanName = clampStr(newBrandName, 80);
+  if (productIds.length === 0 || !cleanName) return;
+  try {
+    const chunkSize = 450;
+    for (let i = 0; i < productIds.length; i += chunkSize) {
+      const chunk = productIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.update(doc(db, 'products', id), {
+          brand: cleanName,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'products');
+  }
+}
+
+export async function clearBrandFromProducts(productIds: string[]): Promise<void> {
+  if (productIds.length === 0) return;
+  try {
+    const chunkSize = 450;
+    for (let i = 0; i < productIds.length; i += chunkSize) {
+      const chunk = productIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.update(doc(db, 'products', id), {
+          brand: deleteField(),
           updatedAt: serverTimestamp(),
         });
       }

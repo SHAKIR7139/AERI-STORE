@@ -258,6 +258,9 @@
         "customBrands": {
           "type": "array"
         },
+        "hiddenBrands": {
+          "type": "array"
+        },
         "promoCodes": {
           "type": "array"
         },

@@ -278,6 +278,7 @@ export interface StoreSettings {
   shipping: ShippingSettings;
   payments: PaymentGatewayConfig;
   customBrands?: string[];
+  hiddenBrands?: string[];
   promoCodes?: PromoCode[];
   updatedAt?: string;
 }
