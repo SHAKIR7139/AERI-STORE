@@ -39,6 +39,7 @@ import {
 } from '../types';
 import { DEFAULT_STORE_SETTINGS, STARTER_CATEGORIES, STARTER_PRODUCTS } from '../data/initialData';
 import { compressImageToJpg } from '../utils/imageCompressor';
+import { buildProductSlug, mergePreviousSlugs } from '../utils/slug';
 
 function toIsoString(val: unknown): string {
   if (!val) return new Date().toISOString();
@@ -200,6 +201,9 @@ export function subscribeProducts(
           id: d.id,
           name: String(data.name || ''),
           slug: String(data.slug || d.id),
+          previousSlugs: Array.isArray(data.previousSlugs)
+            ? data.previousSlugs.map(String).map((s) => s.trim()).filter(Boolean)
+            : undefined,
           description: String(data.description || ''),
           price: Number(data.price || 0),
           originalPrice: data.originalPrice !== undefined ? Number(data.originalPrice) : undefined,
@@ -1208,7 +1212,12 @@ export async function saveProduct(
     ? product.id || `prod_${Date.now()}`
     : product.id;
   const path = `products/${id}`;
-  const slug = slugifyId(product.slug || product.name).slice(0, 180);
+  const slug = buildProductSlug(product.name, product.brand, id);
+  const cleanPreviousSlugs = mergePreviousSlugs(
+    product.previousSlugs,
+    product.slug && product.slug !== slug ? product.slug : undefined,
+    slug
+  );
 
   const cleanImages = (product.images || [])
     .map((u) => clampStr(u, 2000))
@@ -1234,6 +1243,10 @@ export async function saveProduct(
     tags: (product.tags || []).slice(0, 10).map((t) => clampStr(t, 50)).filter(Boolean),
     updatedAt: serverTimestamp(),
   };
+
+  if (cleanPreviousSlugs.length > 0) {
+    basePayload.previousSlugs = cleanPreviousSlugs;
+  }
 
   if (product.originalPrice && Number(product.originalPrice) > 0) {
     basePayload.originalPrice = Math.max(0, Number(product.originalPrice));
@@ -1731,21 +1744,30 @@ export async function updateProductsActiveBatch(
 }
 
 export async function renameBrandAcrossProducts(
-  productIds: string[],
+  productsToUpdate: Array<{ id: string; name: string; slug: string; previousSlugs?: string[] }>,
   newBrandName: string
 ): Promise<void> {
   const cleanName = clampStr(newBrandName, 80);
-  if (productIds.length === 0 || !cleanName) return;
+  if (productsToUpdate.length === 0 || !cleanName) return;
   try {
     const chunkSize = 450;
-    for (let i = 0; i < productIds.length; i += chunkSize) {
-      const chunk = productIds.slice(i, i + chunkSize);
+    for (let i = 0; i < productsToUpdate.length; i += chunkSize) {
+      const chunk = productsToUpdate.slice(i, i + chunkSize);
       const batch = writeBatch(db);
-      for (const id of chunk) {
-        batch.update(doc(db, 'products', id), {
+      for (const item of chunk) {
+        const nextSlug = buildProductSlug(item.name, cleanName, item.id);
+        const updateData: Record<string, any> = {
           brand: cleanName,
+          slug: nextSlug,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (nextSlug !== item.slug) {
+          const nextPrev = mergePreviousSlugs(item.previousSlugs, item.slug, nextSlug);
+          if (nextPrev.length > 0) {
+            updateData.previousSlugs = nextPrev;
+          }
+        }
+        batch.update(doc(db, 'products', item.id), updateData);
       }
       await batch.commit();
     }
@@ -1754,18 +1776,29 @@ export async function renameBrandAcrossProducts(
   }
 }
 
-export async function clearBrandFromProducts(productIds: string[]): Promise<void> {
-  if (productIds.length === 0) return;
+export async function clearBrandFromProducts(
+  productsToUpdate: Array<{ id: string; name: string; slug: string; previousSlugs?: string[] }>
+): Promise<void> {
+  if (productsToUpdate.length === 0) return;
   try {
     const chunkSize = 450;
-    for (let i = 0; i < productIds.length; i += chunkSize) {
-      const chunk = productIds.slice(i, i + chunkSize);
+    for (let i = 0; i < productsToUpdate.length; i += chunkSize) {
+      const chunk = productsToUpdate.slice(i, i + chunkSize);
       const batch = writeBatch(db);
-      for (const id of chunk) {
-        batch.update(doc(db, 'products', id), {
+      for (const item of chunk) {
+        const nextSlug = buildProductSlug(item.name, '', item.id);
+        const updateData: Record<string, any> = {
           brand: deleteField(),
+          slug: nextSlug,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (nextSlug !== item.slug) {
+          const nextPrev = mergePreviousSlugs(item.previousSlugs, item.slug, nextSlug);
+          if (nextPrev.length > 0) {
+            updateData.previousSlugs = nextPrev;
+          }
+        }
+        batch.update(doc(db, 'products', item.id), updateData);
       }
       await batch.commit();
     }

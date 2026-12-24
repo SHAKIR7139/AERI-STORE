@@ -105,12 +105,26 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
-function slugifyValue(value: string): string {
-  return value
+function slugifyText(value: string): string {
+  return (value || '')
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+function buildProductSlug(name: string, brand?: string, fallbackId?: string): string {
+  const nameSlug = slugifyText(name);
+  const brandSlug = slugifyText(brand || '');
+
+  let combined = nameSlug;
+  if (!combined) {
+    combined = brandSlug || slugifyText(fallbackId || 'product') || 'product';
+  } else if (brandSlug && !`-${nameSlug}-`.includes(`-${brandSlug}-`)) {
+    combined = `${brandSlug}-${nameSlug}`;
+  }
+
+  return combined.slice(0, 180).replace(/-+$/g, '') || 'product';
 }
 
 function toIsoDate(raw?: string): string {
@@ -118,6 +132,26 @@ function toIsoDate(raw?: string): string {
     return raw.slice(0, 10);
   }
   return new Date().toISOString().slice(0, 10);
+}
+
+function getDocLastmod(doc: FirestoreDoc): string {
+  const candidates = [
+    doc.fields?.updatedAt?.timestampValue,
+    doc.updateTime,
+    doc.createTime,
+  ]
+    .filter((v): v is string => Boolean(v && /^\d{4}-\d{2}-\d{2}/.test(v)))
+    .map((v) => v.slice(0, 10));
+
+  if (candidates.length === 0) {
+    return new Date().toISOString().slice(0, 10);
+  }
+  return candidates.reduce((latest, curr) => (curr > latest ? curr : latest));
+}
+
+function pickLatestDate(a: string | undefined, b: string): string {
+  if (!a) return b;
+  return b > a ? b : a;
 }
 
 async function fetchWithTimeout(
@@ -228,9 +262,7 @@ async function fetchStoreSettingsMeta(
     if (!attempt.ok) continue;
 
     const doc = (await attempt.json()) as FirestoreDoc;
-    const lastmod = toIsoDate(
-      doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
-    );
+    const lastmod = getDocLastmod(doc);
     const hiddenValues = doc.fields?.hiddenBrands?.arrayValue?.values || [];
     const hiddenBrands = new Set(
       hiddenValues
@@ -259,6 +291,7 @@ async function buildDynamicSitemapEntries(): Promise<SitemapEntry[]> {
   const [productsRes, categoriesRes, brandsRes, settingsRes] = await Promise.allSettled([
     runCollectionQuery(baseDocsUrl, apiKey, 'products', [
       'id',
+      'name',
       'slug',
       'brand',
       'category',
@@ -305,110 +338,103 @@ async function buildDynamicSitemapEntries(): Promise<SitemapEntry[]> {
     }
   };
 
-  // 1. Active Products + track brands/categories referenced on active products
-  const seenCategoryKeys = new Set<string>();
-  const seenBrandKeys = new Set<string>();
+  // Track ONLY categories and brands that have at least 1 live active product
+  const liveCategoryLastmod = new Map<string, { slug: string; lastmod: string }>();
+  const liveBrandLastmod = new Map<string, { slug: string; lastmod: string }>();
 
+  // Index Firestore category/brand docs by slug and lowercase name so we can merge latest edit date
+  const categoryDocDate = new Map<string, { slug: string; lastmod: string }>();
+  for (const doc of categoryDocs) {
+    const name = doc.fields?.name?.stringValue?.trim() || '';
+    const slug = doc.fields?.slug?.stringValue?.trim() || slugifyText(name);
+    if (!slug) continue;
+    const lastmod = getDocLastmod(doc);
+    categoryDocDate.set(slug.toLowerCase(), { slug, lastmod });
+    if (name) categoryDocDate.set(name.toLowerCase(), { slug, lastmod });
+  }
+
+  const brandDocDate = new Map<string, { slug: string; lastmod: string }>();
+  for (const doc of brandDocs) {
+    const name = doc.fields?.name?.stringValue?.trim() || '';
+    const slug = doc.fields?.slug?.stringValue?.trim() || slugifyText(name);
+    if (!slug) continue;
+    if (name && settingsMeta.hiddenBrands.has(name.toLowerCase())) continue;
+    const lastmod = getDocLastmod(doc);
+    brandDocDate.set(slug.toLowerCase(), { slug, lastmod });
+    if (name) brandDocDate.set(name.toLowerCase(), { slug, lastmod });
+  }
+
+  // 1. Active Products (canonical slug derived from current name + brand)
   for (const doc of productDocs) {
     const isActive = doc.fields?.active?.booleanValue !== false;
     if (!isActive) continue;
 
     const docId = doc.name?.split('/').pop() || '';
-    const slugOrId =
-      doc.fields?.slug?.stringValue?.trim() ||
-      doc.fields?.id?.stringValue?.trim() ||
-      docId;
-    const lastmod = toIsoDate(
-      doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
-    );
+    const id = doc.fields?.id?.stringValue?.trim() || docId;
+    const name = doc.fields?.name?.stringValue?.trim() || '';
+    const storedSlug = doc.fields?.slug?.stringValue?.trim() || '';
+    const brandName = doc.fields?.brand?.stringValue?.trim() || '';
+    const catName = doc.fields?.category?.stringValue?.trim() || '';
+    const lastmod = getDocLastmod(doc);
 
-    if (slugOrId) {
+    const canonicalSlug = buildProductSlug(name || storedSlug, brandName, id);
+    if (canonicalSlug) {
       addEntry({
-        loc: `${SITE_ORIGIN}/?product=${encodeURIComponent(slugOrId)}`,
+        loc: `${SITE_ORIGIN}/?product=${encodeURIComponent(canonicalSlug)}`,
         lastmod,
         changefreq: 'weekly',
         priority: '0.8',
       });
     }
-  }
 
-  // 2. Categories from Firestore
-  for (const doc of categoryDocs) {
-    const name = doc.fields?.name?.stringValue?.trim() || '';
-    const slug = doc.fields?.slug?.stringValue?.trim() || slugifyValue(name);
-    if (!slug) continue;
-    seenCategoryKeys.add(slug.toLowerCase());
-    if (name) seenCategoryKeys.add(name.toLowerCase());
-
-    const lastmod = toIsoDate(
-      doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
-    );
-    addEntry({
-      loc: `${SITE_ORIGIN}/?category=${encodeURIComponent(slug)}`,
-      lastmod,
-      changefreq: 'weekly',
-      priority: '0.7',
-    });
-  }
-
-  // Ensure any category used directly on an active product also appears
-  for (const doc of productDocs) {
-    if (doc.fields?.active?.booleanValue === false) continue;
-    const catName = doc.fields?.category?.stringValue?.trim() || '';
-    const catSlug = slugifyValue(catName);
-    if (!catSlug) continue;
-    if (seenCategoryKeys.has(catSlug.toLowerCase()) || seenCategoryKeys.has(catName.toLowerCase())) {
-      continue;
+    if (catName) {
+      const catKeyLower = catName.toLowerCase();
+      const catSlugFromName = slugifyText(catName);
+      const matchedCatDoc =
+        categoryDocDate.get(catKeyLower) || categoryDocDate.get(catSlugFromName);
+      const finalCatSlug = matchedCatDoc?.slug || catSlugFromName;
+      if (finalCatSlug) {
+        const mergedDate = pickLatestDate(matchedCatDoc?.lastmod, lastmod);
+        const prev = liveCategoryLastmod.get(finalCatSlug.toLowerCase());
+        liveCategoryLastmod.set(finalCatSlug.toLowerCase(), {
+          slug: finalCatSlug,
+          lastmod: pickLatestDate(prev?.lastmod, mergedDate),
+        });
+      }
     }
-    seenCategoryKeys.add(catSlug.toLowerCase());
-    const lastmod = toIsoDate(
-      doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
-    );
-    addEntry({
-      loc: `${SITE_ORIGIN}/?category=${encodeURIComponent(catSlug)}`,
-      lastmod,
-      changefreq: 'weekly',
-      priority: '0.7',
-    });
-  }
 
-  // 3. Brands from Firestore (excluding any hidden/deleted default brand names)
-  for (const doc of brandDocs) {
-    const name = doc.fields?.name?.stringValue?.trim() || '';
-    const slug = doc.fields?.slug?.stringValue?.trim() || slugifyValue(name);
-    if (!slug) continue;
-    if (name && settingsMeta.hiddenBrands.has(name.toLowerCase())) continue;
-    seenBrandKeys.add(slug.toLowerCase());
-    if (name) seenBrandKeys.add(name.toLowerCase());
-
-    const lastmod = toIsoDate(
-      doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
-    );
-    addEntry({
-      loc: `${SITE_ORIGIN}/?brand=${encodeURIComponent(slug)}`,
-      lastmod,
-      changefreq: 'weekly',
-      priority: '0.7',
-    });
-  }
-
-  // Ensure any brand referenced directly on an active product also appears
-  for (const doc of productDocs) {
-    if (doc.fields?.active?.booleanValue === false) continue;
-    const brandName = doc.fields?.brand?.stringValue?.trim() || '';
-    const brandSlug = slugifyValue(brandName);
-    if (!brandSlug) continue;
-    if (settingsMeta.hiddenBrands.has(brandName.toLowerCase())) continue;
-    if (seenBrandKeys.has(brandSlug.toLowerCase()) || seenBrandKeys.has(brandName.toLowerCase())) {
-      continue;
+    if (brandName && !settingsMeta.hiddenBrands.has(brandName.toLowerCase())) {
+      const brandKeyLower = brandName.toLowerCase();
+      const brandSlugFromName = slugifyText(brandName);
+      const matchedBrandDoc =
+        brandDocDate.get(brandKeyLower) || brandDocDate.get(brandSlugFromName);
+      const finalBrandSlug = matchedBrandDoc?.slug || brandSlugFromName;
+      if (finalBrandSlug) {
+        const mergedDate = pickLatestDate(matchedBrandDoc?.lastmod, lastmod);
+        const prev = liveBrandLastmod.get(finalBrandSlug.toLowerCase());
+        liveBrandLastmod.set(finalBrandSlug.toLowerCase(), {
+          slug: finalBrandSlug,
+          lastmod: pickLatestDate(prev?.lastmod, mergedDate),
+        });
+      }
     }
-    seenBrandKeys.add(brandSlug.toLowerCase());
-    const lastmod = toIsoDate(
-      doc.fields?.updatedAt?.timestampValue || doc.updateTime || doc.createTime
-    );
+  }
+
+  // 2. ONLY Categories that have at least 1 live product
+  for (const cat of liveCategoryLastmod.values()) {
     addEntry({
-      loc: `${SITE_ORIGIN}/?brand=${encodeURIComponent(brandSlug)}`,
-      lastmod,
+      loc: `${SITE_ORIGIN}/?category=${encodeURIComponent(cat.slug)}`,
+      lastmod: cat.lastmod,
+      changefreq: 'weekly',
+      priority: '0.7',
+    });
+  }
+
+  // 3. ONLY Brands that have at least 1 live product (and not hidden)
+  for (const brand of liveBrandLastmod.values()) {
+    addEntry({
+      loc: `${SITE_ORIGIN}/?brand=${encodeURIComponent(brand.slug)}`,
+      lastmod: brand.lastmod,
       changefreq: 'weekly',
       priority: '0.7',
     });

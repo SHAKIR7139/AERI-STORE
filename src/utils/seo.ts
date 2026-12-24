@@ -1,4 +1,5 @@
 import { Product, ProductReview, StoreSettings } from '../types';
+import { buildProductSlug } from './slug';
 
 const DEFAULT_SITE_ORIGIN = 'https://aeri-store.vercel.app';
 const DEFAULT_OG_IMAGE = `${DEFAULT_SITE_ORIGIN}/og-banner.jpg`;
@@ -192,8 +193,8 @@ export function applyProductSeo(
 ): void {
   if (typeof document === 'undefined') return;
   const storeName = (settings?.storeName || 'Aeri Store').trim();
-  const slugOrId = (product.slug || product.id || '').trim();
-  const productUrl = `${DEFAULT_SITE_ORIGIN}/?product=${encodeURIComponent(slugOrId)}`;
+  const canonicalSlug = buildProductSlug(product.name, product.brand, product.id);
+  const productUrl = `${DEFAULT_SITE_ORIGIN}/?product=${encodeURIComponent(canonicalSlug)}`;
   const title = `${product.name.trim()} Price in Pakistan | AERI STORE`;
   const rawDesc =
     product.description?.trim() ||
@@ -329,8 +330,8 @@ export function syncCatalogItemListSchema(products: Product[]): void {
     name: 'Aeri Store Featured Products',
     numberOfItems: active.length,
     itemListElement: active.map((p, index) => {
-      const slugOrId = (p.slug || p.id || '').trim();
-      const url = `${DEFAULT_SITE_ORIGIN}/?product=${encodeURIComponent(slugOrId)}`;
+      const canonicalSlug = buildProductSlug(p.name, p.brand, p.id);
+      const url = `${DEFAULT_SITE_ORIGIN}/?product=${encodeURIComponent(canonicalSlug)}`;
       return {
         '@type': 'ListItem',
         position: index + 1,

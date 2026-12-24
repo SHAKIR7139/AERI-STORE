@@ -85,12 +85,17 @@ service cloud.firestore {
           'image', 'rating', 'reviewsCount', 'stock', 'featured', 'active', 'tags', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'name', 'slug', 'description', 'price', 'originalPrice', 'category', 'brand',
+          'id', 'name', 'slug', 'previousSlugs', 'description', 'price', 'originalPrice', 'category', 'brand',
           'image', 'images', 'rating', 'reviewsCount', 'stock', 'featured', 'active', 'tags', 'sku', 'size', 'variants', 'specs', 'lastOrderId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
         data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 180 &&
+        (!('previousSlugs' in data) || (
+          data.previousSlugs is list &&
+          data.previousSlugs.size() <= 20 &&
+          (data.previousSlugs.size() == 0 || (data.previousSlugs[0] is string && data.previousSlugs[0].size() >= 1 && data.previousSlugs[0].size() <= 180))
+        )) &&
         data.description is string && data.description.size() >= 1 && data.description.size() <= 3000 &&
         data.price is number && data.price >= 0 &&
         (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0)) &&
@@ -383,7 +388,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'slug', 'description', 'price', 'originalPrice', 'category', 'brand',
+            'name', 'slug', 'previousSlugs', 'description', 'price', 'originalPrice', 'category', 'brand',
             'image', 'images', 'rating', 'reviewsCount', 'stock', 'featured', 'active', 'tags', 'sku', 'size', 'variants', 'specs', 'updatedAt'
           ])
         ) ||

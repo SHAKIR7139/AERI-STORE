@@ -127,6 +127,9 @@
           "minLength": 1,
           "maxLength": 180
         },
+        "previousSlugs": {
+          "type": "array"
+        },
         "description": {
           "type": "string",
           "minLength": 1,

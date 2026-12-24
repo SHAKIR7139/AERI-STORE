@@ -2,6 +2,7 @@ export interface Product {
   id: string;
   name: string;
   slug: string;
+  previousSlugs?: string[];
   description: string;
   price: number;
   originalPrice?: number;
@@ -67,6 +68,7 @@ export interface ProductDraft {
     id: string;
     name: string;
     slug: string;
+    previousSlugs?: string[];
     description: string;
     price: number;
     originalPrice?: number;

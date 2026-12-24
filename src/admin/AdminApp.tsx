@@ -72,7 +72,9 @@ import { MediaImg } from '../components/MediaImg';
 import { formatCurrency } from '../utils/currency';
 import { syncDocumentFavicon } from '../utils/faviconSync';
 import { formatWhatsAppTarget } from '../utils/storeSync';
+import { buildProductSlug, mergePreviousSlugs } from '../utils/slug';
 import { compressImageToJpg, formatBytes } from '../utils/imageCompressor';
+import { AiProductEditorPanel, ProductAiEditableFields } from './AiProductEditorPanel';
 import {
   getAllProductDrafts,
   saveProductDraft,
@@ -135,6 +137,7 @@ import {
   Percent,
   Star,
   Users,
+  MoreHorizontal,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -147,6 +150,7 @@ import {
 } from 'recharts';
 import { PrintableOrderSummary } from './PrintableOrderSummary';
 import { SyncStatusPage, DraftThumb, ProductStatusBadge } from './SyncStatusPage';
+import { OwnerInstallAppButton } from './OwnerInstallAppButton';
 
 type AdminTab = 'dashboard' | 'products' | 'categories' | 'brands' | 'orders' | 'reviews' | 'sync' | 'settings';
 
@@ -280,7 +284,25 @@ export const AdminApp: React.FC = () => {
   const [needsConsoleEnable, setNeedsConsoleEnable] = useState(false);
 
   // Navigation & Feedback State
-  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => {
+    if (typeof window === 'undefined') return 'dashboard';
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    const validTabs: AdminTab[] = [
+      'dashboard',
+      'products',
+      'categories',
+      'brands',
+      'orders',
+      'reviews',
+      'sync',
+      'settings',
+    ];
+    return tabParam && validTabs.includes(tabParam as AdminTab)
+      ? (tabParam as AdminTab)
+      : 'dashboard';
+  });
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const handledShortcutAddRef = useRef(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -2153,6 +2175,24 @@ export const AdminApp: React.FC = () => {
     setIsProductModalOpen(true);
   };
 
+  useEffect(() => {
+    if (handledShortcutAddRef.current || !fbUser || loadingData) return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') === 'add') {
+      handledShortcutAddRef.current = true;
+      setActiveTab('products');
+      openAddProduct();
+      params.delete('action');
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`
+      );
+    }
+  }, [fbUser, loadingData]);
+
   const openEditProduct = (p: Product, focusStock = false) => {
     productDraftIdRef.current = p.id;
     setEditingProduct(p);
@@ -2427,13 +2467,20 @@ export const AdminApp: React.FC = () => {
       const nowIso = new Date().toISOString();
       const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
+      const previousSlug =
+        editingDraft?.productData.slug || editingProduct?.slug || '';
+      const nextSlug = buildProductSlug(name, resolvedBrand, productId);
+      const nextPreviousSlugs = mergePreviousSlugs(
+        editingDraft?.productData.previousSlugs || editingProduct?.previousSlugs,
+        previousSlug,
+        nextSlug
+      );
+
       const productPayload: ProductDraft['productData'] = {
         id: productId,
         name,
-        slug:
-          editingDraft?.productData.slug ||
-          editingProduct?.slug ||
-          name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        slug: nextSlug,
+        ...(nextPreviousSlugs.length > 0 ? { previousSlugs: nextPreviousSlugs } : {}),
         description,
         price,
         originalPrice: oldPrice && oldPrice > price ? oldPrice : undefined,
@@ -3003,10 +3050,13 @@ export const AdminApp: React.FC = () => {
 
       let updatedProductsCount = 0;
       if (onlineNow && (nameChanged || casingChanged)) {
-        const linkedIds = getProductIdsByBrand(previousName);
-        if (linkedIds.length > 0) {
-          await renameBrandAcrossProducts(linkedIds, name);
-          updatedProductsCount = linkedIds.length;
+        const targetLower = previousName.toLowerCase();
+        const linkedProducts = firestoreProducts.filter(
+          (p) => (p.brand || '').trim().toLowerCase() === targetLower
+        );
+        if (linkedProducts.length > 0) {
+          await renameBrandAcrossProducts(linkedProducts, name);
+          updatedProductsCount = linkedProducts.length;
         }
       }
 
@@ -3143,10 +3193,12 @@ export const AdminApp: React.FC = () => {
       // Clean up linked products if checked
       let clearedProductsCount = 0;
       if (clearDeletedBrandFromProducts) {
-        const linkedIds = getProductIdsByBrand(targetName);
-        if (linkedIds.length > 0) {
-          await clearBrandFromProducts(linkedIds);
-          clearedProductsCount = linkedIds.length;
+        const linkedProducts = firestoreProducts.filter(
+          (p) => (p.brand || '').trim().toLowerCase() === targetLower
+        );
+        if (linkedProducts.length > 0) {
+          await clearBrandFromProducts(linkedProducts);
+          clearedProductsCount = linkedProducts.length;
         }
       }
 
@@ -3968,7 +4020,8 @@ export const AdminApp: React.FC = () => {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 space-y-3">
+        <div className="p-4 border-t border-slate-200 space-y-2.5">
+          <OwnerInstallAppButton variant="menu" />
           <div className="text-xs text-slate-500 truncate">{fbUser.email}</div>
           <button
             type="button"
@@ -3982,20 +4035,28 @@ export const AdminApp: React.FC = () => {
       </aside>
 
       {/* Main Content Shell */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen pb-20 lg:pb-8">
+      <div
+        style={{ paddingBottom: 'calc(4.75rem + env(safe-area-inset-bottom))' }}
+        className="flex-1 lg:pl-64 flex flex-col min-h-screen lg:!pb-8"
+      >
         {/* Top Header */}
-        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="lg:hidden font-bold text-sm text-indigo-600 whitespace-nowrap">
-              {firestoreSettings.storeName || 'Aeri Store'}
-            </span>
-            <span className="lg:hidden text-slate-300">/</span>
+        <header
+          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+          className="sticky top-0 z-30 min-h-[56px] lg:min-h-[64px] bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/owner-icon-192.png"
+              alt="Aeri Owner"
+              className="lg:hidden w-7 h-7 rounded-lg border border-indigo-100 shrink-0"
+            />
             <h1 className="text-base lg:text-lg font-bold text-slate-900 truncate">
               {activeTitle}
             </h1>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <OwnerInstallAppButton variant="header" />
             <button
               type="button"
               onClick={() => setActiveTab('sync')}
@@ -6321,6 +6382,7 @@ export const AdminApp: React.FC = () => {
               {/* ==================== STORE SETTINGS ==================== */}
               {activeTab === 'settings' && (
                 <form onSubmit={handleSaveSettings} className="space-y-6 max-w-3xl">
+                  <OwnerInstallAppButton variant="card" />
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
                     <div>
                       <h2 className="text-base font-bold text-slate-900">Store Details &amp; Shipping</h2>
@@ -6819,25 +6881,59 @@ export const AdminApp: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
+      {/* Mobile Quick Add Floating Action Button (Dashboard & Products) */}
+      {(activeTab === 'dashboard' || activeTab === 'products') && (
+        <button
+          type="button"
+          onClick={openAddProduct}
+          aria-label="Add new product"
+          style={{ bottom: 'calc(5rem + env(safe-area-inset-bottom))' }}
+          className="lg:hidden fixed right-4 z-30 h-12 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 inline-flex items-center gap-1.5 transition"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Add Product</span>
+        </button>
+      )}
+
+      {/* Mobile Fixed 5-Slot Native App Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Admin Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 backdrop-blur-md border-t border-slate-200 flex items-center overflow-x-auto no-scrollbar"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5"
       >
-        {navItems.map((item) => {
+        {(
+          [
+            { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+            { id: 'products', label: 'Products', icon: Package },
+            { id: 'orders', label: 'Orders', icon: ShoppingBag },
+            { id: 'sync', label: 'Sync', icon: UploadCloud },
+          ] as { id: AdminTab; label: string; icon: React.ComponentType<any> }[]
+        ).map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
+          const active = activeTab === item.id && !isMobileMoreOpen;
+          const pendingOrdersCount =
+            item.id === 'orders'
+              ? orders.filter((o) => o.orderStatus === 'pending').length
+              : 0;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`relative h-full min-h-[44px] min-w-[68px] flex-1 shrink-0 px-1.5 flex flex-col items-center justify-center gap-1 transition ${
+              onClick={() => {
+                setIsMobileMoreOpen(false);
+                setActiveTab(item.id);
+              }}
+              className={`relative h-16 min-h-[56px] px-1 flex flex-col items-center justify-center gap-1 transition ${
                 active ? 'text-indigo-600' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
               <span className="relative">
-                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+                <Icon className="w-5 h-5" />
+                {item.id === 'orders' && pendingOrdersCount > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 bg-indigo-600 text-white text-[9px] font-bold px-1 rounded-full leading-tight tabular-nums">
+                    {pendingOrdersCount}
+                  </span>
+                )}
                 {item.id === 'products' && lowStockProducts.length > 0 && (
                   <span className="absolute -top-1.5 -right-2 bg-rose-600 text-white text-[9px] font-bold px-1 rounded-full leading-tight tabular-nums">
                     {lowStockProducts.length}
@@ -6857,13 +6953,119 @@ export const AdminApp: React.FC = () => {
                   </span>
                 )}
               </span>
-              <span className="text-[9.5px] font-semibold tracking-tight whitespace-nowrap">
-                {item.mobileLabel}
+              <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                {item.label}
               </span>
+              {active && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-indigo-600" />
+              )}
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => setIsMobileMoreOpen((prev) => !prev)}
+          className={`relative h-16 min-h-[56px] px-1 flex flex-col items-center justify-center gap-1 transition ${
+            isMobileMoreOpen || ['categories', 'brands', 'reviews', 'settings'].includes(activeTab)
+              ? 'text-indigo-600'
+              : 'text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <MoreHorizontal className="w-5 h-5" />
+          <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+            More
+          </span>
+          {['categories', 'brands', 'reviews', 'settings'].includes(activeTab) && (
+            <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-indigo-600" />
+          )}
+        </button>
       </nav>
+
+      {/* Mobile "More" Slide-Up App Sheet */}
+      {isMobileMoreOpen && (
+        <div
+          onClick={() => setIsMobileMoreOpen(false)}
+          className="lg:hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
+            className="w-full bg-white rounded-t-3xl border-t border-slate-200 p-4 space-y-3 shadow-2xl"
+          >
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto" />
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/owner-icon-192.png"
+                  alt="Aeri Owner"
+                  className="w-8 h-8 rounded-xl border border-indigo-100 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 truncate">
+                    {firestoreSettings.storeName || 'Aeri Store'} Owner
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">{fbUser.email}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileMoreOpen(false)}
+                aria-label="Close menu"
+                className="min-h-[36px] min-w-[36px] rounded-xl text-slate-500 hover:bg-slate-100 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'categories', label: 'Categories', icon: Tag },
+                  { id: 'brands', label: 'Brands', icon: Award },
+                  { id: 'reviews', label: 'Reviews & Subs', icon: MessageSquare },
+                  { id: 'settings', label: 'Settings', icon: Settings },
+                ] as { id: AdminTab; label: string; icon: React.ComponentType<any> }[]
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setIsMobileMoreOpen(false);
+                    }}
+                    className={`min-h-[52px] px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-2.5 transition ${
+                      active
+                        ? 'bg-indigo-600 border-indigo-600 text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <OwnerInstallAppButton variant="menu" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileMoreOpen(false);
+                void handleLogout();
+              }}
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Product Modal */}
       {isProductModalOpen && (
@@ -6901,6 +7103,57 @@ export const AdminApp: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveProduct} className="space-y-4">
+              <AiProductEditorPanel
+                key={editingProduct?.id || editingDraft?.id || 'new-product'}
+                currentValues={{
+                  name: prodName,
+                  description: prodDescription,
+                  size: prodSize,
+                  variants: prodVariantsInput,
+                  category: prodCategory,
+                  brand: prodBrand,
+                  specs: prodSpecsRows,
+                }}
+                price={prodPrice}
+                oldPrice={prodOldPrice}
+                sku={prodSku}
+                availableCategories={Array.from(
+                  new Set([
+                    ...firestoreCategories.map((c) => c.name),
+                    ...STARTER_CATEGORIES.map((c) => c.name),
+                    ...(prodCategory ? [prodCategory] : []),
+                  ])
+                )}
+                availableBrands={availableBrands.map((b) => b.name)}
+                mainImage={prodDraftImages[0]}
+                isOnline={isOnline}
+                getIdToken={async () =>
+                  auth.currentUser ? auth.currentUser.getIdToken() : null
+                }
+                onApply={(patch: Partial<ProductAiEditableFields>) => {
+                  if (patch.name !== undefined) setProdName(patch.name);
+                  if (patch.description !== undefined) setProdDescription(patch.description);
+                  if (patch.size !== undefined) setProdSize(patch.size);
+                  if (patch.variants !== undefined) setProdVariantsInput(patch.variants);
+                  if (patch.category !== undefined) setProdCategory(patch.category);
+                  if (patch.brand !== undefined) {
+                    setIsAddingNewBrand(false);
+                    setProdBrand(patch.brand);
+                  }
+                  if (patch.specs !== undefined) setProdSpecsRows(patch.specs);
+                }}
+                onUndo={(snapshot: ProductAiEditableFields) => {
+                  setProdName(snapshot.name);
+                  setProdDescription(snapshot.description);
+                  setProdSize(snapshot.size);
+                  setProdVariantsInput(snapshot.variants);
+                  setProdCategory(snapshot.category);
+                  setIsAddingNewBrand(false);
+                  setProdBrand(snapshot.brand);
+                  setProdSpecsRows(snapshot.specs);
+                }}
+              />
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Product Name *

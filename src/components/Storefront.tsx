@@ -35,6 +35,7 @@ import {
   syncCatalogItemListSchema,
 } from '../utils/seo';
 import { getBrandDefinition, getMergedBrands, BrandLogoMark } from '../data/brands';
+import { buildProductSlug } from '../utils/slug';
 import { MediaImg } from './MediaImg';
 import { StoreInfoSection } from './StorePoliciesPage';
 import { AeriStoreLogo } from './AeriStoreLogo';
@@ -297,9 +298,29 @@ export const Storefront: React.FC<StorefrontProps> = ({
       deepLinkedHandledRef.current = true;
       return;
     }
-    const found = visibleProducts.find((p) => p.id === targetId || p.slug === targetId);
+    const normalizedTarget = targetId.toLowerCase();
+    const found = visibleProducts.find((p) => {
+      const canonicalSlug = buildProductSlug(p.name, p.brand, p.id).toLowerCase();
+      return (
+        canonicalSlug === normalizedTarget ||
+        (p.slug || '').toLowerCase() === normalizedTarget ||
+        p.id === targetId ||
+        (Array.isArray(p.previousSlugs) &&
+          p.previousSlugs.some((old) => old.toLowerCase() === normalizedTarget))
+      );
+    });
     if (found) {
       deepLinkedHandledRef.current = true;
+      const canonicalSlug = buildProductSlug(found.name, found.brand, found.id);
+      if (paramId && paramId !== canonicalSlug) {
+        const nextParams = new URLSearchParams(window.location.search);
+        nextParams.set('product', canonicalSlug);
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}?${nextParams.toString()}`
+        );
+      }
       setSelectedProduct(found);
       setModalQuantity(1);
       setActiveImageIndex(0);
@@ -1671,7 +1692,11 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       onClick={() => {
                         if (typeof window === 'undefined') return;
                         const shareUrl = `${window.location.origin}/?product=${encodeURIComponent(
-                          activeSelectedProduct.id
+                          buildProductSlug(
+                            activeSelectedProduct.name,
+                            activeSelectedProduct.brand,
+                            activeSelectedProduct.id
+                          )
                         )}`;
                         navigator.clipboard?.writeText(shareUrl).catch(() => {});
                         setShareCopied(true);
