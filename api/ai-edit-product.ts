@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { GoogleGenAI } from '@google/genai';
 
 const OWNER_EMAIL = 'shakiraliaeri94@gmail.com';
-const MODEL_NAME = 'gemini-helium';
+const MODEL_NAME = 'gemini-3.5-flash-lite';
 const MAX_IMAGE_BASE64_LEN = 520_000; // ~390KB binary image max
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const VERIFY_TIMEOUT_MS = 8000;
