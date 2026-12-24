@@ -1389,11 +1389,11 @@ async function startServer() {
       appType: "spa",
     });
 
-    app.get("/owner-portal/sw.js", (_req, res) => {
+    app.get("/owner-sw.js", (_req, res) => {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Service-Worker-Allowed", "/owner-portal");
-      res.sendFile(path.resolve(process.cwd(), "public/owner-portal/sw.js"));
+      res.sendFile(path.resolve(process.cwd(), "public/owner-sw.js"));
     });
 
     app.get("/owner-manifest.webmanifest", (_req, res) => {

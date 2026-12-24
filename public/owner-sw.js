@@ -1,8 +1,9 @@
 /* Scoped Service Worker for Aeri Store Owner Portal (/owner-portal) */
-const CACHE_NAME = 'aeri-owner-shell-v3';
+const CACHE_NAME = 'aeri-owner-shell-v4';
 const SHELL_URLS = [
-  '/owner-portal/',
-  '/owner-manifest.webmanifest?v=3',
+  '/owner-portal',
+  '/admin.html',
+  '/owner-manifest.webmanifest?v=4',
   '/owner-icon-192.png?v=3',
   '/owner-icon-512.png?v=3',
   '/owner-icon-maskable-512.png?v=3',
@@ -64,14 +65,18 @@ self.addEventListener('fetch', (event) => {
             const copy = response.clone();
             caches
               .open(CACHE_NAME)
-              .then((cache) => cache.put('/owner-portal/', copy))
+              .then((cache) => cache.put('/owner-portal', copy))
               .catch(() => undefined);
+            return response;
+          }
+          // If a trailing-slash or old cached start_url returns 404, serve /owner-portal directly
+          if (response && response.status === 404) {
+            return fetch('/owner-portal').catch(() => caches.match('/admin.html'));
           }
           return response;
         })
         .catch(async () => {
           const cached =
-            (await caches.match('/owner-portal/')) ||
             (await caches.match('/owner-portal')) ||
             (await caches.match('/admin.html'));
           return (

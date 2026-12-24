@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useOwnerPWAInstall } from './useOwnerPWAInstall';
 
-const OWNER_PORTAL_URL = 'https://aeri-store.vercel.app/owner-portal/';
+const OWNER_PORTAL_URL = 'https://aeri-store.vercel.app/owner-portal';
 
 interface OwnerInstallAppButtonProps {
   variant?: 'header' | 'menu' | 'card';
