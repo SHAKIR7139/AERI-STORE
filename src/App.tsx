@@ -2,14 +2,26 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db, OWNER_EMAIL } from './firebase';
-import { Product, ProductReview, Category, Brand, Order, CartItem, User, StoreSettings } from './types';
+import {
+  Product,
+  ProductReview,
+  ProductQuestion,
+  Category,
+  Brand,
+  Order,
+  CartItem,
+  User,
+  StoreSettings,
+} from './types';
 import { DEFAULT_STORE_SETTINGS } from './data/initialData';
 import {
   subscribeProducts,
   subscribeCategories,
   subscribeBrands,
   subscribeReviews,
+  subscribeProductQuestions,
   submitProductReview,
+  submitProductQuestion,
   subscribeNewsletter,
   subscribeStoreSettings,
   subscribeMyOrders,
@@ -112,6 +124,7 @@ function CustomerStorefrontApp() {
   const [firestoreCategories, setFirestoreCategories] = useState<Category[]>([]);
   const [firestoreBrands, setFirestoreBrands] = useState<Brand[]>([]);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [questions, setQuestions] = useState<ProductQuestion[]>([]);
   const [firestoreSettings, setFirestoreSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [serverPublic, setServerPublic] = useState<ServerPublicState | null>(null);
 
@@ -241,6 +254,7 @@ function CustomerStorefrontApp() {
     const unsubCategories = subscribeCategories(setFirestoreCategories);
     const unsubBrands = subscribeBrands(setFirestoreBrands);
     const unsubReviews = subscribeReviews(setReviews);
+    const unsubQuestions = subscribeProductQuestions(setQuestions);
     const unsubSettings = subscribeStoreSettings(setFirestoreSettings);
 
     return () => {
@@ -249,6 +263,7 @@ function CustomerStorefrontApp() {
       unsubCategories();
       unsubBrands();
       unsubReviews();
+      unsubQuestions();
       unsubSettings();
     };
   }, []);
@@ -675,8 +690,12 @@ function CustomerStorefrontApp() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       params.delete('page');
+      params.delete('product');
       const nextSearch = params.toString();
-      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+      const basePath = /^\/product\//i.test(window.location.pathname)
+        ? '/'
+        : window.location.pathname;
+      const nextUrl = `${basePath}${nextSearch ? `?${nextSearch}` : ''}`;
       window.history.replaceState(null, '', nextUrl);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -759,6 +778,7 @@ function CustomerStorefrontApp() {
             categories={categories}
             brands={firestoreBrands}
             reviews={reviews}
+            questions={questions}
             currentUserName={currentUser?.name}
             settings={settings}
             loading={false}
@@ -772,6 +792,7 @@ function CustomerStorefrontApp() {
             onAddToCart={handleAddToCart}
             onBuyNow={handleBuyNow}
             onSubmitReview={submitProductReview}
+            onSubmitQuestion={submitProductQuestion}
             onOpenPolicy={openPolicySection}
             externalSelectedProduct={quickViewProduct}
             onClearExternalSelectedProduct={() => setQuickViewProduct(null)}
@@ -1019,9 +1040,11 @@ function CustomerStorefrontApp() {
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
         cartItems={cartItems}
+        allProducts={products}
         settings={settings}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
+        onAddUpsell={(p) => handleAddToCart(p, 1, p.variants?.[0])}
         onProceedToCheckout={() => {
           trackMetaInitiateCheckout(cartItems);
           setIsCartOpen(false);

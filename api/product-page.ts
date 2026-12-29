@@ -266,7 +266,7 @@ function injectProductHeadMeta(
   canonicalSlug: string
 ): string {
   const title = `${escapeHtml(productName)} Price in Pakistan | AERI STORE`;
-  const canonicalUrl = `${SITE_ORIGIN}/?product=${encodeURIComponent(canonicalSlug)}`;
+  const canonicalUrl = `${SITE_ORIGIN}/product/${encodeURIComponent(canonicalSlug)}`;
   return html
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`)
     .replace(
@@ -294,7 +294,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   const rawUrl = req.url || '/';
   const parsedUrl = new URL(rawUrl, SITE_ORIGIN);
-  const requestedProduct = parsedUrl.searchParams.get('product')?.trim() || '';
+  const pathMatch = parsedUrl.pathname.match(/^\/product\/([^/?#]+)/i);
+  const isCleanPath = parsedUrl.searchParams.get('clean') === '1' || Boolean(pathMatch);
+  const requestedProduct = (
+    parsedUrl.searchParams.get('slug') ||
+    (pathMatch ? decodeURIComponent(pathMatch[1]) : '') ||
+    parsedUrl.searchParams.get('product') ||
+    ''
+  ).trim();
 
   try {
     if (requestedProduct) {
@@ -308,12 +315,20 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           p.previousSlugs.includes(targetLower)
       );
 
-      if (matched && matched.canonicalSlug !== requestedProduct) {
+      if (matched && (!isCleanPath || matched.canonicalSlug !== requestedProduct)) {
         res.statusCode = 301;
         res.setHeader(
           'Location',
-          `${SITE_ORIGIN}/?product=${encodeURIComponent(matched.canonicalSlug)}`
+          `${SITE_ORIGIN}/product/${encodeURIComponent(matched.canonicalSlug)}`
         );
+        res.end();
+        return;
+      }
+
+      if (!matched && !isCleanPath) {
+        // Legacy query URL with no matching active product: redirect to clean storefront home
+        res.statusCode = 301;
+        res.setHeader('Location', `${SITE_ORIGIN}/`);
         res.end();
         return;
       }

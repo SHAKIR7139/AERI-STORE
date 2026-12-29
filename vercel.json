@@ -27,6 +27,10 @@
       "destination": "/api/sitemap"
     },
     {
+      "source": "/product/:slug",
+      "destination": "/api/product-page?clean=1&slug=:slug"
+    },
+    {
       "source": "/",
       "has": [
         {

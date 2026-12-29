@@ -23,6 +23,7 @@ import {
   Search,
   Printer,
   Download,
+  ShieldCheck,
 } from 'lucide-react';
 import { formatCurrency } from '../utils/currency';
 import { formatWhatsAppTarget } from '../utils/storeSync';
@@ -963,6 +964,50 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
               </div>
 
+              {freeShippingThreshold > 0 && subtotal < freeShippingThreshold && (
+                <div className="mt-3 p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 text-[11px] text-indigo-900 space-y-1.5">
+                  <div className="flex items-center justify-between font-semibold">
+                    <span>
+                      Add <strong className="tabular-nums">{formatCurrency(freeShippingThreshold - subtotal)}</strong> more for FREE delivery
+                    </span>
+                    <span className="tabular-nums text-indigo-700 font-bold">
+                      {Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100))}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-white overflow-hidden">
+                    <div
+                      style={{
+                        width: `${Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100))}%`,
+                      }}
+                      className="h-full bg-indigo-600 rounded-full transition-all"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Trust Badges Strip */}
+              <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { icon: Truck, label: 'Cash on Delivery', sub: 'Pay at doorstep' },
+                  { icon: ShieldCheck, label: '7-Day Warranty', sub: 'Checking guarantee' },
+                  { icon: CheckCircle2, label: 'Original Products', sub: 'Quality checked' },
+                  { icon: MessageCircle, label: 'WhatsApp Support', sub: 'Fast reply' },
+                ].map(({ icon: Icon, label, sub }) => (
+                  <div
+                    key={label}
+                    className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80"
+                  >
+                    <Icon className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold text-slate-900 leading-tight truncate">
+                        {label}
+                      </p>
+                      <p className="text-[10px] text-slate-500 leading-tight truncate">{sub}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
               {onOpenPolicy && (
                 <p className="mt-3 text-[11px] text-slate-500 leading-relaxed">
                   Hyderabad delivery within 4 days &middot; 7-Day Checking Warranty.{' '}
@@ -1047,6 +1092,30 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   }}
                   required
                 />
+
+                <div className="flex flex-wrap items-center gap-1.5 pb-2">
+                  <span className="text-[10px] font-semibold text-slate-400 mr-0.5">Quick city:</span>
+                  {['Hyderabad', 'Karachi', 'Lahore', 'Islamabad', 'Rawalpindi', 'Multan'].map((c) => {
+                    const active = city.trim().toLowerCase() === c.toLowerCase();
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => {
+                          setCity(c);
+                          if (formError) setFormError(null);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                          active
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-700'
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    );
+                  })}
+                </div>
 
                 <FloatingLabelInput
                   label="Delivery Notes (Optional)"

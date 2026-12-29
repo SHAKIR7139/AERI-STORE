@@ -470,6 +470,10 @@
           "minLength": 1,
           "maxLength": 1000
         },
+        "photos": {
+          "type": "array",
+          "description": "Optional customer-uploaded review photo URLs (max 3)"
+        },
         "userId": {
           "type": "string",
           "minLength": 1,
@@ -481,6 +485,97 @@
         }
       },
       "required": ["id", "productId", "reviewerName", "rating", "comment", "createdAt"]
+    },
+    "ReviewMedia": {
+      "title": "ReviewMedia",
+      "description": "Compressed customer review photo stored separately from admin media",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^revmedia_[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg"]
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250000
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "productId", "mimeType", "data", "sizeBytes", "createdAt"]
+    },
+    "ProductQuestion": {
+      "title": "ProductQuestion",
+      "description": "Public customer product question and optional official store answer",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "askerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "question": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "answeredBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "answeredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "productId", "askerName", "question", "createdAt", "updatedAt"]
     },
     "NewsletterSubscriber": {
       "title": "NewsletterSubscriber",
@@ -661,6 +756,14 @@
     "/media/{mediaId}": {
       "schema": { "$ref": "#/entities/MediaAsset" },
       "description": "Admin-uploaded JPEG media assets served publicly by ID"
+    },
+    "/reviewMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/ReviewMedia" },
+      "description": "Customer-uploaded compressed review photos served publicly by unguessable ID"
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/ProductQuestion" },
+      "description": "Public product Q&A threads answered by the store owner"
     },
     "/orderStatusIndex/{lookupId}": {
       "schema": { "$ref": "#/entities/OrderStatusIndex" },

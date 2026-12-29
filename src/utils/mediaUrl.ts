@@ -22,7 +22,8 @@ export async function resolveMediaDataUrl(mediaId: string): Promise<string | nul
 
   const promise = (async () => {
     try {
-      const snap = await getDoc(doc(db, 'media', mediaId));
+      const collectionName = mediaId.startsWith('revmedia_') ? 'reviewMedia' : 'media';
+      const snap = await getDoc(doc(db, collectionName, mediaId));
       if (!snap.exists()) return null;
 
       const docData = snap.data() as { mimeType?: string; data?: string };

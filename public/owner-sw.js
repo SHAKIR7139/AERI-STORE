@@ -1,5 +1,5 @@
 /* Scoped Service Worker for Aeri Store Owner Portal (/owner-portal) */
-const CACHE_NAME = 'aeri-owner-shell-v4';
+const CACHE_NAME = 'aeri-owner-shell-v5';
 const SHELL_URLS = [
   '/owner-portal',
   '/admin.html',

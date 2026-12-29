@@ -22,6 +22,7 @@ import { db, auth, handleFirestoreError, OperationType } from '../firebase';
 import {
   Product,
   ProductReview,
+  ProductQuestion,
   NewsletterSubscriber,
   Category,
   Brand,
@@ -320,8 +321,51 @@ export function subscribeReviews(
           reviewerName: String(data.reviewerName || 'Customer'),
           rating: Math.min(5, Math.max(1, Math.round(Number(data.rating || 5)))),
           comment: String(data.comment || ''),
+          photos: Array.isArray(data.photos)
+            ? data.photos
+                .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+                .slice(0, 3)
+            : undefined,
           userId: data.userId ? String(data.userId) : undefined,
           createdAt: toIsoString(data.createdAt),
+        };
+      });
+      onData(list);
+    },
+    (err) => {
+      if (!hasReceivedData) onData([]);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeProductQuestions(
+  onData: (questions: ProductQuestion[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(collection(db, 'questions'), orderBy('createdAt', 'desc'));
+  let hasReceivedData = false;
+  return resilientOnSnapshot<QuerySnapshot<DocumentData>>(
+    'Questions',
+    (onNext, onErr) => onSnapshot(q, onNext, onErr),
+    (snap) => {
+      hasReceivedData = true;
+      const list: ProductQuestion[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          productId: String(data.productId || ''),
+          askerName: String(data.askerName || 'Customer'),
+          question: String(data.question || ''),
+          answer: typeof data.answer === 'string' && data.answer.trim() ? data.answer : undefined,
+          answeredBy:
+            typeof data.answeredBy === 'string' && data.answeredBy.trim()
+              ? data.answeredBy
+              : undefined,
+          answeredAt: data.answeredAt ? toIsoString(data.answeredAt) : undefined,
+          userId: data.userId ? String(data.userId) : undefined,
+          createdAt: toIsoString(data.createdAt),
+          updatedAt: data.updatedAt ? toIsoString(data.updatedAt) : undefined,
         };
       });
       onData(list);
@@ -1108,16 +1152,60 @@ export async function submitOrderTransactionRef(
   }
 }
 
+export async function uploadReviewPhoto(fileOrBlob: File | Blob, productId: string): Promise<string> {
+  const safeProductId = clampStr(productId, 128);
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(safeProductId)) {
+    throw new Error('Invalid product selected for review photo.');
+  }
+
+  const compressed = await compressImageToJpg(fileOrBlob, {
+    maxWidth: 720,
+    maxHeight: 720,
+    maxBytes: 120 * 1024,
+  });
+  const base64Data = await blobToBase64(compressed.blob);
+  if (!base64Data || base64Data.length > 250000 || compressed.blob.size > 180000) {
+    throw new Error('Review photo is too large after compression. Please pick a smaller image.');
+  }
+
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+  const mediaId = `revmedia_${Date.now()}_${rand}`;
+
+  try {
+    await setDoc(doc(db, 'reviewMedia', mediaId), {
+      id: mediaId,
+      productId: safeProductId,
+      mimeType: 'image/jpeg',
+      data: base64Data,
+      sizeBytes: Math.max(1, Math.round(compressed.blob.size)),
+      createdAt: serverTimestamp(),
+    });
+    return `/api/media/${mediaId}`;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `reviewMedia/${mediaId}`);
+  }
+}
+
 export async function submitProductReview(input: {
   productId: string;
   reviewerName: string;
   rating: number;
   comment: string;
+  photos?: string[];
 }): Promise<ProductReview> {
   const productId = clampStr(input.productId, 128);
   const reviewerName = clampStr(input.reviewerName, 80);
   const comment = clampStr(input.comment, 1000);
   const rating = Math.min(5, Math.max(1, Math.round(Number(input.rating))));
+  const cleanPhotos = Array.isArray(input.photos)
+    ? input.photos
+        .map((u) => clampStr(u, 2000))
+        .filter((u) => u.startsWith('/api/media/revmedia_') || u.startsWith('https://'))
+        .slice(0, 3)
+    : [];
 
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) {
     throw new Error('Invalid product selected for review.');
@@ -1139,7 +1227,7 @@ export async function submitProductReview(input: {
   const reviewId = `rev_${Date.now()}_${randomToken}`;
   const userId = auth.currentUser?.uid || 'guest';
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     id: reviewId,
     productId,
     reviewerName,
@@ -1147,6 +1235,7 @@ export async function submitProductReview(input: {
     comment,
     userId,
     createdAt: serverTimestamp(),
+    ...(cleanPhotos.length > 0 ? { photos: cleanPhotos } : {}),
   };
 
   try {
@@ -1157,11 +1246,87 @@ export async function submitProductReview(input: {
       reviewerName,
       rating,
       comment,
+      ...(cleanPhotos.length > 0 ? { photos: cleanPhotos } : {}),
       userId,
       createdAt: new Date().toISOString(),
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `reviews/${reviewId}`);
+  }
+}
+
+export async function submitProductQuestion(input: {
+  productId: string;
+  askerName: string;
+  question: string;
+}): Promise<ProductQuestion> {
+  const productId = clampStr(input.productId, 128);
+  const askerName = clampStr(input.askerName, 80);
+  const question = clampStr(input.question, 500);
+
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) {
+    throw new Error('Invalid product selected.');
+  }
+  if (!askerName) {
+    throw new Error('Please enter your name.');
+  }
+  if (question.length < 3) {
+    throw new Error('Please enter a short question (at least 3 characters).');
+  }
+
+  const randomToken =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+  const questionId = `q_${Date.now()}_${randomToken}`;
+  const userId = auth.currentUser?.uid || 'guest';
+
+  try {
+    await setDoc(doc(db, 'questions', questionId), {
+      id: questionId,
+      productId,
+      askerName,
+      question,
+      userId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const nowIso = new Date().toISOString();
+    return {
+      id: questionId,
+      productId,
+      askerName,
+      question,
+      userId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `questions/${questionId}`);
+  }
+}
+
+export async function answerProductQuestion(
+  questionId: string,
+  rawAnswer: string,
+  answeredBy = 'Aeri Store'
+): Promise<void> {
+  const cleanId = clampStr(questionId, 128);
+  const cleanAnswer = clampStr(rawAnswer, 1000);
+  const cleanBy = clampStr(answeredBy, 80) || 'Aeri Store';
+  if (!cleanAnswer) {
+    throw new Error('Please type an answer before saving.');
+  }
+  const path = `questions/${cleanId}`;
+  try {
+    await updateDoc(doc(db, 'questions', cleanId), {
+      answer: cleanAnswer,
+      answeredBy: cleanBy,
+      answeredAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -1928,6 +2093,15 @@ export async function deleteReview(reviewId: string): Promise<void> {
   const path = `reviews/${reviewId}`;
   try {
     await deleteDoc(doc(db, 'reviews', reviewId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteProductQuestion(questionId: string): Promise<void> {
+  const path = `questions/${questionId}`;
+  try {
+    await deleteDoc(doc(db, 'questions', questionId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

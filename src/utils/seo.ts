@@ -194,7 +194,7 @@ export function applyProductSeo(
   if (typeof document === 'undefined') return;
   const storeName = (settings?.storeName || 'Aeri Store').trim();
   const canonicalSlug = buildProductSlug(product.name, product.brand, product.id);
-  const productUrl = `${DEFAULT_SITE_ORIGIN}/?product=${encodeURIComponent(canonicalSlug)}`;
+  const productUrl = `${DEFAULT_SITE_ORIGIN}/product/${encodeURIComponent(canonicalSlug)}`;
   const title = `${product.name.trim()} Price in Pakistan | AERI STORE`;
   const rawDesc =
     product.description?.trim() ||
@@ -331,7 +331,7 @@ export function syncCatalogItemListSchema(products: Product[]): void {
     numberOfItems: active.length,
     itemListElement: active.map((p, index) => {
       const canonicalSlug = buildProductSlug(p.name, p.brand, p.id);
-      const url = `${DEFAULT_SITE_ORIGIN}/?product=${encodeURIComponent(canonicalSlug)}`;
+      const url = `${DEFAULT_SITE_ORIGIN}/product/${encodeURIComponent(canonicalSlug)}`;
       return {
         '@type': 'ListItem',
         position: index + 1,

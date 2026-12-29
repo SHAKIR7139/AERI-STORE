@@ -3,8 +3,6 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI } from "@google/genai";
-import { handleAiEditProduct } from "./api/ai-edit-product";
 
 const app = express();
 const PORT = 3000;
@@ -519,49 +517,73 @@ async function queryPublicFirestoreCollection(collectionId: string, fieldPaths: 
   return docs;
 }
 
-// 301 Permanent Redirect for old/stale/id product slugs so Google links never break
+// Helper to resolve canonical slug from active Firestore products
+async function resolveCanonicalProductSlug(requested: string): Promise<string | null> {
+  const productDocs = await queryPublicFirestoreCollection("products", [
+    "id",
+    "name",
+    "slug",
+    "brand",
+    "previousSlugs",
+    "active",
+  ]);
+  const targetLower = requested.toLowerCase();
+
+  for (const doc of productDocs) {
+    if (doc.fields?.active?.booleanValue === false) continue;
+    const docId = doc.name?.split("/").pop() || "";
+    const id = doc.fields?.id?.stringValue?.trim() || docId;
+    const name = doc.fields?.name?.stringValue?.trim() || "";
+    const storedSlug = doc.fields?.slug?.stringValue?.trim() || "";
+    const brand = doc.fields?.brand?.stringValue?.trim() || "";
+    const canonicalSlug = buildCanonicalProductSlug(name || storedSlug, brand, id);
+    const prevVals = doc.fields?.previousSlugs?.arrayValue?.values || [];
+    const previousSlugs = prevVals
+      .map((v: any) => String(v?.stringValue || "").trim().toLowerCase())
+      .filter(Boolean);
+
+    const isMatch =
+      canonicalSlug.toLowerCase() === targetLower ||
+      storedSlug.toLowerCase() === targetLower ||
+      id === requested ||
+      previousSlugs.includes(targetLower);
+
+    if (isMatch) return canonicalSlug;
+  }
+  return null;
+}
+
+// 301 Permanent Redirect from legacy /?product=... to clean /product/<canonicalSlug>
 app.get("/", async (req, res, next) => {
   const requestedProduct =
     typeof req.query.product === "string" ? req.query.product.trim() : "";
   if (!requestedProduct) return next();
 
   try {
-    const productDocs = await queryPublicFirestoreCollection("products", [
-      "id",
-      "name",
-      "slug",
-      "brand",
-      "previousSlugs",
-      "active",
-    ]);
-    const targetLower = requestedProduct.toLowerCase();
-
-    for (const doc of productDocs) {
-      if (doc.fields?.active?.booleanValue === false) continue;
-      const docId = doc.name?.split("/").pop() || "";
-      const id = doc.fields?.id?.stringValue?.trim() || docId;
-      const name = doc.fields?.name?.stringValue?.trim() || "";
-      const storedSlug = doc.fields?.slug?.stringValue?.trim() || "";
-      const brand = doc.fields?.brand?.stringValue?.trim() || "";
-      const canonicalSlug = buildCanonicalProductSlug(name || storedSlug, brand, id);
-      const prevVals = doc.fields?.previousSlugs?.arrayValue?.values || [];
-      const previousSlugs = prevVals
-        .map((v: any) => String(v?.stringValue || "").trim().toLowerCase())
-        .filter(Boolean);
-
-      const isMatch =
-        canonicalSlug.toLowerCase() === targetLower ||
-        storedSlug.toLowerCase() === targetLower ||
-        id === requestedProduct ||
-        previousSlugs.includes(targetLower);
-
-      if (isMatch && canonicalSlug !== requestedProduct) {
-        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-        return res.redirect(301, `/?product=${encodeURIComponent(canonicalSlug)}`);
-      }
+    const canonicalSlug = await resolveCanonicalProductSlug(requestedProduct);
+    if (canonicalSlug) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+      return res.redirect(301, `/product/${encodeURIComponent(canonicalSlug)}`);
     }
   } catch (err) {
-    console.warn("Product slug 301 check skipped:", err);
+    console.warn("Legacy product query 301 check skipped:", err);
+  }
+  return next();
+});
+
+// 301 Permanent Redirect for stale/old/id slugs at /product/:slug
+app.get("/product/:slug", async (req, res, next) => {
+  const requestedSlug = typeof req.params.slug === "string" ? req.params.slug.trim() : "";
+  if (!requestedSlug) return next();
+
+  try {
+    const canonicalSlug = await resolveCanonicalProductSlug(requestedSlug);
+    if (canonicalSlug && canonicalSlug !== requestedSlug) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+      return res.redirect(301, `/product/${encodeURIComponent(canonicalSlug)}`);
+    }
+  } catch (err) {
+    console.warn("Product clean slug 301 check skipped:", err);
   }
   return next();
 });
@@ -711,7 +733,7 @@ app.get("/sitemap.xml", async (req, res) => {
       const canonicalSlug = buildCanonicalProductSlug(name || storedSlug, brandName, id);
       if (canonicalSlug) {
         addEntry(
-          `${siteOrigin}/?product=${encodeURIComponent(canonicalSlug)}`,
+          `${siteOrigin}/product/${encodeURIComponent(canonicalSlug)}`,
           lastmod,
           "weekly",
           "0.8"
@@ -824,9 +846,10 @@ app.get("/api/media/:id", async (req, res) => {
 
   try {
     const { projectId, databaseId } = getFirebaseRestConfig();
+    const collectionName = id.startsWith("revmedia_") ? "reviewMedia" : "media";
     const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       projectId
-    )}/databases/${encodeURIComponent(databaseId)}/documents/media/${encodeURIComponent(id)}`;
+    )}/databases/${encodeURIComponent(databaseId)}/documents/${collectionName}/${encodeURIComponent(id)}`;
 
     const upstream = await fetch(firestoreUrl, {
       headers: { Accept: "application/json" },
@@ -1324,62 +1347,6 @@ app.put("/api/admin/settings", requireAdminAuth, (req, res) => {
   };
   persistOperationalState();
   return res.json({ success: true, settings: storeState.settings });
-});
-
-// =============================================================================
-// Gemini AI Product Editor (Authenticated Owner Portal Route)
-// =============================================================================
-app.all("/api/ai-edit-product", (req, res) => {
-  void handleAiEditProduct(req, res);
-});
-
-// =============================================================================
-// Gemini Description Generator
-// =============================================================================
-function getGeminiClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return null;
-  }
-  return new GoogleGenAI({ apiKey });
-}
-
-app.post("/api/generate-description", async (req, res) => {
-  try {
-    const { productName, category, keyFeatures } = req.body;
-    const ai = getGeminiClient();
-
-    if (!ai) {
-      return res.json({
-        success: false,
-        message: "GEMINI_API_KEY is not configured in environment.",
-        description: `Premium ${productName} designed for exceptional quality, durability, and daily performance in ${category}.`,
-      });
-    }
-
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: `Write an appealing, professional, SEO-friendly 2-sentence product description for an e-commerce store.
-Product Name: ${productName}
-Category: ${category}
-Key Features: ${keyFeatures || "High quality, modern design, sleek finish"}
-Keep it engaging, sales-focused, and concise. Do not use quotes or markdown heading markup.`,
-    });
-
-    res.json({
-      success: true,
-      description:
-        response.text?.trim() ||
-        `High-performance ${productName} with sleek ergonomics.`,
-    });
-  } catch (err: any) {
-    console.error("Gemini API Error:", err);
-    res.status(500).json({
-      success: false,
-      error: err.message,
-      description: `High-quality ${req.body.productName || "product"} with reliable performance.`,
-    });
-  }
 });
 
 async function startServer() {

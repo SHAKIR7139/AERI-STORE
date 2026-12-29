@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Product, ProductReview, Category, Brand, StoreSettings } from '../types';
+import { Product, ProductReview, ProductQuestion, Category, Brand, StoreSettings } from '../types';
 import {
   Star,
   ShoppingBag,
@@ -17,6 +17,7 @@ import {
   ChevronLeft,
   ChevronRight,
   MessageSquare,
+  MessageCircle,
   Scale,
   Heart,
   ZoomIn,
@@ -24,6 +25,8 @@ import {
   CheckCircle2,
   Share2,
   Tag,
+  HelpCircle,
+  Send,
 } from 'lucide-react';
 import { formatCurrency } from '../utils/currency';
 import { lockBodyScroll } from '../utils/scrollLock';
@@ -42,7 +45,7 @@ import { AeriStoreLogo } from './AeriStoreLogo';
 import { CompareProductsModal } from './CompareProductsModal';
 import { ReviewRatingsChart } from './ReviewRatingsChart';
 import { WriteReviewModal } from './WriteReviewModal';
-import { submitProductReview } from '../services/storeService';
+import { submitProductReview, submitProductQuestion } from '../services/storeService';
 import heroBannerImg from '../assets/images/hero_aeri_appliances_v3_1796999098256.jpg';
 
 interface StorefrontProps {
@@ -50,6 +53,7 @@ interface StorefrontProps {
   categories: Category[];
   brands?: Brand[];
   reviews?: ProductReview[];
+  questions?: ProductQuestion[];
   currentUserName?: string;
   settings: StoreSettings;
   loading: boolean;
@@ -67,7 +71,13 @@ interface StorefrontProps {
     reviewerName: string;
     rating: number;
     comment: string;
+    photos?: string[];
   }) => Promise<ProductReview>;
+  onSubmitQuestion?: (input: {
+    productId: string;
+    askerName: string;
+    question: string;
+  }) => Promise<ProductQuestion>;
   onOpenPolicy?: (section: StoreInfoSection) => void;
   externalSelectedProduct?: Product | null;
   onClearExternalSelectedProduct?: () => void;
@@ -208,6 +218,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
   categories,
   brands = [],
   reviews = [],
+  questions = [],
   currentUserName = '',
   settings,
   loading,
@@ -221,6 +232,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
   onAddToCart,
   onBuyNow,
   onSubmitReview,
+  onSubmitQuestion,
   onOpenPolicy,
   externalSelectedProduct,
   onClearExternalSelectedProduct,
@@ -235,11 +247,18 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'rating'>('featured');
   const [onlyDeals, setOnlyDeals] = useState(false);
   const [onlyInStock, setOnlyInStock] = useState(false);
+  const [priceRange, setPriceRange] = useState<'all' | 'under-1500' | '1500-3500' | 'over-3500'>('all');
   const [addedAnimationId, setAddedAnimationId] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState<boolean>(false);
   const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
   const [reviewStarFilter, setReviewStarFilter] = useState<number | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
+  const [qaName, setQaName] = useState<string>(currentUserName || '');
+  const [qaText, setQaText] = useState<string>('');
+  const [qaSubmitting, setQaSubmitting] = useState<boolean>(false);
+  const [qaError, setQaError] = useState<string>('');
+  const [qaSuccess, setQaSuccess] = useState<boolean>(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isCompareOpen, setIsCompareOpen] = useState<boolean>(false);
   const [compareNotice, setCompareNotice] = useState<string | null>(null);
@@ -248,11 +267,37 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const deepLinkedHandledRef = useRef<boolean>(false);
   const seoProductOpenRef = useRef<boolean>(false);
 
-  useEffect(() => {
-    if (!externalSelectedProduct) return;
-    setSelectedProduct(externalSelectedProduct);
+  const openProductModal = (product: Product) => {
+    setSelectedProduct(product);
     setModalQuantity(1);
     setActiveImageIndex(0);
+    setReviewStarFilter(null);
+    if (typeof window !== 'undefined') {
+      const canonicalSlug = buildProductSlug(product.name, product.brand, product.id);
+      window.history.replaceState(null, '', `/product/${encodeURIComponent(canonicalSlug)}`);
+    }
+  };
+
+  const closeProductModal = () => {
+    setSelectedProduct(null);
+    setLightboxPhoto(null);
+    if (typeof window !== 'undefined' && /^\/product\//i.test(window.location.pathname)) {
+      window.history.replaceState(null, '', '/');
+    }
+  };
+
+  useEffect(() => {
+    if (!lightboxPhoto) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxPhoto(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxPhoto]);
+
+  useEffect(() => {
+    if (!externalSelectedProduct) return;
+    openProductModal(externalSelectedProduct);
     onClearExternalSelectedProduct?.();
   }, [externalSelectedProduct, onClearExternalSelectedProduct]);
 
@@ -266,34 +311,42 @@ export const Storefront: React.FC<StorefrontProps> = ({
       setIsReviewModalOpen(false);
       setSelectedVariant('');
       setShareCopied(false);
+      setQaError('');
+      setQaSuccess(false);
       return;
     }
     setIsReviewModalOpen(false);
     setReviewSuccess(false);
     setReviewStarFilter(null);
     setShareCopied(false);
+    setQaError('');
+    setQaSuccess(false);
+    setQaText('');
+    setQaName((prev) => prev || currentUserName || '');
     setSelectedVariant(
       selectedProduct.variants && selectedProduct.variants.length > 0
         ? selectedProduct.variants[0]
         : ''
     );
     trackMetaViewContent(selectedProduct);
-  }, [selectedProduct?.id]);
+  }, [selectedProduct?.id, currentUserName]);
 
   // Only show active products on the public storefront
   const visibleProducts = products.filter((p) => p.active !== false);
 
-  // Open Quick View automatically if URL contains ?product=<id> or #product-<id>
+  // Open Quick View automatically for clean /product/<slug>, legacy ?product=<slug>, or #product-<id>
   useEffect(() => {
     if (deepLinkedHandledRef.current || visibleProducts.length === 0 || typeof window === 'undefined') {
       return;
     }
+    const cleanMatch = window.location.pathname.match(/^\/product\/([^/?#]+)/i);
+    const cleanPathSlug = cleanMatch ? decodeURIComponent(cleanMatch[1]).trim() : '';
     const params = new URLSearchParams(window.location.search);
     const paramId = params.get('product')?.trim();
     const hashId = window.location.hash.startsWith('#product-')
       ? window.location.hash.slice('#product-'.length).trim()
       : '';
-    const targetId = paramId || hashId;
+    const targetId = cleanPathSlug || paramId || hashId;
     if (!targetId) {
       deepLinkedHandledRef.current = true;
       return;
@@ -312,14 +365,9 @@ export const Storefront: React.FC<StorefrontProps> = ({
     if (found) {
       deepLinkedHandledRef.current = true;
       const canonicalSlug = buildProductSlug(found.name, found.brand, found.id);
-      if (paramId && paramId !== canonicalSlug) {
-        const nextParams = new URLSearchParams(window.location.search);
-        nextParams.set('product', canonicalSlug);
-        window.history.replaceState(
-          null,
-          '',
-          `${window.location.pathname}?${nextParams.toString()}`
-        );
+      const canonicalPath = `/product/${encodeURIComponent(canonicalSlug)}`;
+      if (window.location.pathname !== canonicalPath || Boolean(paramId)) {
+        window.history.replaceState(null, '', canonicalPath);
       }
       setSelectedProduct(found);
       setModalQuantity(1);
@@ -332,6 +380,9 @@ export const Storefront: React.FC<StorefrontProps> = ({
     : null;
   const selectedProductReviews = activeSelectedProduct
     ? reviews.filter((r) => r.productId === activeSelectedProduct.id)
+    : [];
+  const selectedProductQuestions = activeSelectedProduct
+    ? questions.filter((q) => q.productId === activeSelectedProduct.id)
     : [];
   const displayedProductReviews =
     reviewStarFilter === null
@@ -394,8 +445,26 @@ export const Storefront: React.FC<StorefrontProps> = ({
     const matchesDeals =
       !onlyDeals || Boolean(p.originalPrice && Number(p.originalPrice) > Number(p.price));
     const matchesInStock = !onlyInStock || p.stock > 0;
-    return matchesCategory && matchesBrand && matchesSearch && matchesDeals && matchesInStock;
+    const matchesPrice =
+      priceRange === 'all' ||
+      (priceRange === 'under-1500' && p.price < 1500) ||
+      (priceRange === '1500-3500' && p.price >= 1500 && p.price <= 3500) ||
+      (priceRange === 'over-3500' && p.price > 3500);
+    return (
+      matchesCategory &&
+      matchesBrand &&
+      matchesSearch &&
+      matchesDeals &&
+      matchesInStock &&
+      matchesPrice
+    );
   });
+  const hasActiveFilters =
+    onlyDeals ||
+    onlyInStock ||
+    priceRange !== 'all' ||
+    selectedBrand !== 'all' ||
+    selectedCategory !== 'all';
 
   const sortedProducts = [...filteredProducts].sort((a, b) => {
     if (sortBy === 'price-asc') {
@@ -565,11 +634,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 </div>
               ) : popularPick ? (
                 <div
-                  onClick={() => {
-                    setSelectedProduct(popularPick);
-                    setModalQuantity(1);
-                    setActiveImageIndex(0);
-                  }}
+                  onClick={() => openProductModal(popularPick)}
                   className="cursor-pointer group flex items-center gap-3.5"
                 >
                   <div className="w-20 h-20 rounded-2xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
@@ -918,6 +983,22 @@ export const Storefront: React.FC<StorefrontProps> = ({
               ))}
             </select>
 
+            <select
+              value={priceRange}
+              onChange={(e) =>
+                setPriceRange(
+                  e.target.value as 'all' | 'under-1500' | '1500-3500' | 'over-3500'
+                )
+              }
+              aria-label="Filter by price range"
+              className="bg-white text-slate-800 text-xs font-bold rounded-xl px-3.5 py-2 border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-100 cursor-pointer"
+            >
+              <option value="all">All Prices</option>
+              <option value="under-1500">Under Rs. 1,500</option>
+              <option value="1500-3500">Rs. 1,500 – 3,500</option>
+              <option value="over-3500">Over Rs. 3,500</option>
+            </select>
+
             <div className="flex items-center gap-2">
               <Filter className="w-4 h-4 text-slate-400" />
               <label
@@ -943,6 +1024,23 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 <option value="rating">Highest Average Rating</option>
               </select>
             </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyDeals(false);
+                  setOnlyInStock(false);
+                  setPriceRange('all');
+                  setSelectedBrand('all');
+                  setSelectedCategory('all');
+                }}
+                className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 hover:text-rose-600 bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-xl px-3 py-2 transition cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Clear Filters</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1071,12 +1169,13 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   Show All Categories
                 </button>
               )}
-              {(onlyDeals || onlyInStock) && (
+              {(onlyDeals || onlyInStock || priceRange !== 'all') && (
                 <button
                   type="button"
                   onClick={() => {
                     setOnlyDeals(false);
                     setOnlyInStock(false);
+                    setPriceRange('all');
                   }}
                   className="bg-indigo-600 text-white hover:bg-indigo-700 text-xs font-bold px-5 py-2.5 rounded-xl transition"
                 >
@@ -1095,11 +1194,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
               return (
                 <article
                   key={product.id}
-                  onClick={() => {
-                    setSelectedProduct(product);
-                    setModalQuantity(1);
-                    setActiveImageIndex(0);
-                  }}
+                  onClick={() => openProductModal(product)}
                   className="group bg-white rounded-2xl border border-slate-200 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition duration-200 flex flex-col justify-between cursor-pointer overflow-hidden p-3 box-border w-full"
                 >
                   <div>
@@ -1208,9 +1303,14 @@ export const Storefront: React.FC<StorefrontProps> = ({
                           {formatCurrency(product.price)}
                         </span>
                         {product.originalPrice && product.originalPrice > product.price && (
-                          <span className="text-[11px] text-slate-400 line-through tabular-nums">
-                            {formatCurrency(product.originalPrice)}
-                          </span>
+                          <>
+                            <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                              {formatCurrency(product.originalPrice)}
+                            </span>
+                            <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md tabular-nums">
+                              Save {formatCurrency(product.originalPrice - product.price)}
+                            </span>
+                          </>
                         )}
                       </div>
 
@@ -1291,7 +1391,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => setSelectedProduct(null)}
+            onClick={closeProductModal}
             style={{
               position: 'fixed',
               inset: 0,
@@ -1315,7 +1415,8 @@ export const Storefront: React.FC<StorefrontProps> = ({
             >
             <button
               type="button"
-              onClick={() => setSelectedProduct(null)}
+              onClick={closeProductModal}
+              aria-label="Close product view"
               className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition shadow-xs"
             >
               <X className="w-5 h-5" />
@@ -1337,7 +1438,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 const hasMultiple = modalImages.length > 1;
 
                 return (
-                  <div className="bg-slate-100 flex flex-col justify-between overflow-hidden md:rounded-tl-3xl">
+                  <div className="bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col overflow-hidden md:rounded-tl-3xl">
                     <div
                       onTouchStart={(e) => {
                         const t = e.touches[0];
@@ -1359,7 +1460,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                           }
                         }
                       }}
-                      className="aspect-square bg-slate-100 relative max-h-72 md:max-h-80 overflow-hidden select-none"
+                      className="aspect-square bg-white relative w-full overflow-hidden select-none"
                     >
                       <ProductImageBox src={mainSrc} alt={activeSelectedProduct.name} />
 
@@ -1395,7 +1496,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     </div>
 
                     {modalImages.length > 0 && (
-                      <div className="flex items-center gap-2 p-2.5 bg-slate-50 border-t border-slate-200 overflow-x-auto">
+                      <div className="flex items-center gap-2 p-2.5 bg-white border-t border-slate-200 overflow-x-auto">
                         {modalImages.map((imgUrl, idx) => {
                           const isActiveThumb = idx === safeIdx;
                           return (
@@ -1421,6 +1522,73 @@ export const Storefront: React.FC<StorefrontProps> = ({
                         })}
                       </div>
                     )}
+
+                    <div className="p-3.5 sm:p-4 border-t border-slate-200/80 bg-slate-50 flex-1 flex flex-col gap-2.5">
+                      <div className="bg-white rounded-2xl border border-slate-200 p-3 space-y-2.5">
+                        <div className="flex items-start gap-2.5 text-[11px]">
+                          <Truck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800 leading-tight">
+                              Delivery: {settings.shipping.estimatedDeliveryTime || 'Within 4 Days'}
+                            </p>
+                            <p className="text-slate-500 mt-0.5 leading-snug tabular-nums">
+                              {settings.shipping.baseShippingFee === 0
+                                ? 'Free delivery'
+                                : `Rs. ${Number(settings.shipping.baseShippingFee || 0).toLocaleString()} shipping`}
+                              {settings.shipping.freeShippingThreshold > 0
+                                ? ` · Free over ${formatCurrency(settings.shipping.freeShippingThreshold)}`
+                                : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2.5 text-[11px]">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800 leading-tight">
+                              7-Day Checking Warranty
+                            </p>
+                            <p className="text-slate-500 mt-0.5 leading-snug">
+                              Replace or refund within 2 days if defective.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2.5 text-[11px]">
+                          <ShoppingBag className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800 leading-tight">
+                              Payment Options
+                            </p>
+                            <p className="text-slate-500 mt-0.5 leading-snug">
+                              {(() => {
+                                const methods: string[] = [];
+                                if (settings.payments?.cod?.enabled !== false) methods.push('Cash on Delivery');
+                                if (settings.payments?.easypaisa?.enabled) methods.push('EasyPaisa');
+                                if (settings.payments?.jazzcash?.enabled) methods.push('JazzCash');
+                                if (settings.payments?.bankTransfer?.enabled) {
+                                  methods.push(settings.payments.bankTransfer.bankName || 'Bank Transfer');
+                                }
+                                return methods.length > 0 ? methods.join(' · ') : 'Cash on Delivery';
+                              })()}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-2.5 text-[11px]">
+                          <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800 leading-tight">
+                              Checked Before Dispatch
+                            </p>
+                            <p className="text-slate-500 mt-0.5 leading-snug">
+                              Packed in {settings.shipping.dispatchOriginCity || 'Hyderabad, Sindh'}
+                              {activeSelectedProduct.sku ? ` · SKU: ${activeSelectedProduct.sku}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 );
               })()}
@@ -1437,7 +1605,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                             setSelectedBrand(brandInfo.name);
                             setSelectedCategory('all');
                             onClearSearch?.();
-                            setSelectedProduct(null);
+                            closeProductModal();
                             setTimeout(scrollToCatalog, 80);
                           }}
                           title={`Filter products by ${brandInfo.name}`}
@@ -1626,7 +1794,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                               ? selectedVariant || activeSelectedProduct.variants[0]
                               : undefined;
                           onBuyNow(activeSelectedProduct, modalQuantity, chosenVariant);
-                          setSelectedProduct(null);
+                          closeProductModal();
                         }}
                         className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/20"
                       >
@@ -1691,7 +1859,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       type="button"
                       onClick={() => {
                         if (typeof window === 'undefined') return;
-                        const shareUrl = `${window.location.origin}/?product=${encodeURIComponent(
+                        const shareUrl = `${window.location.origin}/product/${encodeURIComponent(
                           buildProductSlug(
                             activeSelectedProduct.name,
                             activeSelectedProduct.brand,
@@ -1721,7 +1889,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setSelectedProduct(null);
+                        closeProductModal();
                         setIsCompareOpen(true);
                       }}
                       className="text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:underline whitespace-nowrap"
@@ -1854,10 +2022,160 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
                         {rev.comment}
                       </p>
+                      {Array.isArray(rev.photos) && rev.photos.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1.5">
+                          {rev.photos.slice(0, 3).map((photoUrl, photoIdx) => (
+                            <button
+                              key={`${rev.id}_photo_${photoIdx}`}
+                              type="button"
+                              onClick={() => setLightboxPhoto(photoUrl)}
+                              className="w-16 h-16 rounded-xl overflow-hidden border border-slate-200 hover:border-indigo-400 bg-slate-100 transition cursor-pointer shrink-0"
+                              aria-label={`View customer photo ${photoIdx + 1}`}
+                            >
+                              <MediaImg
+                                src={photoUrl}
+                                alt={`Review photo by ${rev.reviewerName}`}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
               )}
+
+              {/* Product Q&A Section */}
+              <div className="pt-4 border-t border-slate-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <HelpCircle className="w-4 h-4 text-indigo-600" />
+                    <h4 className="text-sm font-extrabold text-slate-900">
+                      Questions &amp; Answers
+                    </h4>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                    {selectedProductQuestions.length}{' '}
+                    {selectedProductQuestions.length === 1 ? 'question' : 'questions'}
+                  </span>
+                </div>
+
+                {selectedProductQuestions.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-3.5 text-center text-xs text-slate-500">
+                    No questions yet. Ask about warranty, delivery, or product details below!
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {selectedProductQuestions.map((qItem) => (
+                      <div
+                        key={qItem.id}
+                        className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-0.5 min-w-0">
+                            <p className="text-xs font-bold text-slate-900 leading-snug">
+                              Q: {qItem.question}
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              Asked by {qItem.askerName} &middot;{' '}
+                              {new Date(qItem.createdAt).toLocaleDateString()}
+                            </p>
+                          </div>
+                        </div>
+                        {qItem.answer ? (
+                          <div className="bg-indigo-50/70 border border-indigo-100 rounded-xl px-3 py-2 text-xs text-slate-700">
+                            <span className="font-bold text-indigo-700 mr-1.5">
+                              {qItem.answeredBy || settings.storeName}:
+                            </span>
+                            <span className="leading-relaxed whitespace-pre-line">
+                              {qItem.answer}
+                            </span>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200/70 rounded-lg px-2.5 py-1 inline-block">
+                            Waiting for store reply
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!activeSelectedProduct || qaSubmitting) return;
+                    setQaError('');
+                    setQaSuccess(false);
+                    const cleanName = qaName.trim();
+                    const cleanQ = qaText.trim();
+                    if (!cleanName) {
+                      setQaError('Please enter your name.');
+                      return;
+                    }
+                    if (cleanQ.length < 3) {
+                      setQaError('Please type a short question (at least 3 characters).');
+                      return;
+                    }
+                    setQaSubmitting(true);
+                    try {
+                      const fn = onSubmitQuestion ?? submitProductQuestion;
+                      await fn({
+                        productId: activeSelectedProduct.id,
+                        askerName: cleanName,
+                        question: cleanQ,
+                      });
+                      setQaText('');
+                      setQaSuccess(true);
+                    } catch (err: any) {
+                      setQaError(err?.message || 'Could not submit question right now.');
+                    } finally {
+                      setQaSubmitting(false);
+                    }
+                  }}
+                  className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5"
+                >
+                  <p className="text-xs font-bold text-slate-800">Ask a Question</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={qaName}
+                      onChange={(e) => setQaName(e.target.value)}
+                      placeholder="Your name"
+                      className="sm:col-span-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400"
+                    />
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={qaText}
+                      onChange={(e) => setQaText(e.target.value)}
+                      placeholder="Ask about battery, original box, warranty..."
+                      className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400"
+                    />
+                  </div>
+                  {qaError && (
+                    <p className="text-[11px] font-semibold text-rose-600">{qaError}</p>
+                  )}
+                  {qaSuccess && (
+                    <p className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Question posted! Our team will reply shortly.</span>
+                    </p>
+                  )}
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={qaSubmitting}
+                      className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-indigo-600 disabled:opacity-60 text-white text-xs font-bold px-4 py-2 rounded-xl transition cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{qaSubmitting ? 'Posting...' : 'Post Question'}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
 
               {/* Related Products ("You May Also Like") */}
               {(() => {
@@ -1898,12 +2216,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                         <button
                           key={rel.id}
                           type="button"
-                          onClick={() => {
-                            setSelectedProduct(rel);
-                            setModalQuantity(1);
-                            setActiveImageIndex(0);
-                            setReviewStarFilter(null);
-                          }}
+                          onClick={() => openProductModal(rel)}
                           className="text-left bg-white hover:bg-indigo-50/40 border border-slate-200 hover:border-indigo-300 rounded-xl p-2.5 flex items-center gap-2.5 transition"
                         >
                           <div className="w-12 h-12 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
@@ -1927,10 +2240,110 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 );
               })()}
             </div>
+
+            {/* Mobile Sticky Add to Cart + WhatsApp Order Bar */}
+            {(() => {
+              const rawPhone = (settings.supportPhone || '03193976872').trim();
+              const digits = rawPhone.replace(/\D/g, '');
+              const waDigits = digits.startsWith('0')
+                ? `92${digits.slice(1)}`
+                : digits || '923193976872';
+              const waMsg = encodeURIComponent(
+                `Assalam-o-Alaikum, I want to order: ${activeSelectedProduct.name} (${formatCurrency(
+                  activeSelectedProduct.price
+                )}) x${modalQuantity}${selectedVariant ? ` [${selectedVariant}]` : ''}.`
+              );
+              const isOut = activeSelectedProduct.stock <= 0;
+              return (
+                <div className="md:hidden sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-3.5 py-2.5 flex items-center gap-2 shadow-[0_-6px_18px_rgba(15,23,42,0.08)]">
+                  <div className="min-w-0 shrink-0 pr-1">
+                    <p className="text-[10px] font-semibold text-slate-500 leading-none">
+                      Total
+                    </p>
+                    <p className="text-sm font-black text-slate-900 tabular-nums leading-tight">
+                      {formatCurrency(activeSelectedProduct.price * modalQuantity)}
+                    </p>
+                  </div>
+                  <a
+                    href={`https://wa.me/${waDigits}?text=${waMsg}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Order via WhatsApp"
+                    className="h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>WhatsApp</span>
+                  </a>
+                  <button
+                    type="button"
+                    disabled={isOut}
+                    onClick={() => {
+                      const chosenVariant =
+                        activeSelectedProduct.variants && activeSelectedProduct.variants.length > 0
+                          ? selectedVariant || activeSelectedProduct.variants[0]
+                          : undefined;
+                      onAddToCart(activeSelectedProduct, modalQuantity, chosenVariant);
+                      setAddedAnimationId(activeSelectedProduct.id);
+                      setTimeout(() => setAddedAnimationId(null), 1500);
+                    }}
+                    className={`flex-1 h-10 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                      isOut
+                        ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                        : addedAnimationId === activeSelectedProduct.id
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                    }`}
+                  >
+                    {isOut ? (
+                      <span>Sold Out</span>
+                    ) : addedAnimationId === activeSelectedProduct.id ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>Added</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>Add to Cart</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         </div>,
         document.body
       )}
+
+      {/* Review Photo Lightbox */}
+      {lightboxPhoto &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setLightboxPhoto(null)}
+            className="fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Customer review photo preview"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxPhoto(null)}
+              aria-label="Close photo preview"
+              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <MediaImg
+              src={lightboxPhoto}
+              alt="Customer review photo enlarged"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85vh] rounded-2xl shadow-2xl object-contain bg-white"
+            />
+          </div>,
+          document.body
+        )}
 
       {/* Floating Compare Tray */}
       {compareProducts.length > 0 &&
@@ -2025,9 +2438,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
         onAddToCart={onAddToCart}
         onBuyNow={onBuyNow}
         onViewProduct={(product) => {
-          setSelectedProduct(product);
-          setModalQuantity(1);
-          setActiveImageIndex(0);
+          openProductModal(product);
         }}
       />
 

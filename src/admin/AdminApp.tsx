@@ -15,6 +15,7 @@ import { auth, db, googleProvider, OWNER_EMAIL } from '../firebase';
 import {
   Product,
   ProductReview,
+  ProductQuestion,
   NewsletterSubscriber,
   Category,
   Brand,
@@ -45,6 +46,7 @@ import {
   subscribeCategories,
   subscribeBrands,
   subscribeReviews,
+  subscribeProductQuestions,
   subscribeNewsletterSubscribers,
   subscribeStoreSettings,
   subscribeAllOrders,
@@ -54,6 +56,8 @@ import {
   uploadStoreLogo,
   deleteProduct,
   deleteReview,
+  answerProductQuestion,
+  deleteProductQuestion,
   deleteNewsletterSubscriber,
   saveCategory,
   deleteCategory,
@@ -74,7 +78,7 @@ import { syncDocumentFavicon } from '../utils/faviconSync';
 import { formatWhatsAppTarget } from '../utils/storeSync';
 import { buildProductSlug, mergePreviousSlugs } from '../utils/slug';
 import { compressImageToJpg, formatBytes } from '../utils/imageCompressor';
-import { AiProductEditorPanel, ProductAiEditableFields } from './AiProductEditorPanel';
+import { ProductPhotoEditorModal } from './ProductPhotoEditorModal';
 import {
   getAllProductDrafts,
   saveProductDraft,
@@ -138,6 +142,7 @@ import {
   Star,
   Users,
   MoreHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -347,6 +352,7 @@ export const AdminApp: React.FC = () => {
   const [compressProgressText, setCompressProgressText] = useState('');
   const [draggedImageIndex, setDraggedImageIndex] = useState<number | null>(null);
   const [dragOverImageIndex, setDragOverImageIndex] = useState<number | null>(null);
+  const [editingImageIndex, setEditingImageIndex] = useState<number | null>(null);
   const [prodDescription, setProdDescription] = useState('');
   const [savingProduct, setSavingProduct] = useState(false);
   const stockInputRef = useRef<HTMLInputElement | null>(null);
@@ -421,8 +427,13 @@ export const AdminApp: React.FC = () => {
     >
   >({});
 
-  // Reviews & Subscribers State
-  const [reviewsSubTab, setReviewsSubTab] = useState<'reviews' | 'subscribers'>('reviews');
+  // Reviews, Q&A & Subscribers State
+  const [reviewsSubTab, setReviewsSubTab] = useState<'reviews' | 'questions' | 'subscribers'>('reviews');
+  const [firestoreQuestions, setFirestoreQuestions] = useState<ProductQuestion[]>([]);
+  const [questionDrafts, setQuestionDrafts] = useState<Record<string, string>>({});
+  const [savingQuestionId, setSavingQuestionId] = useState<string | null>(null);
+  const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(null);
+  const [previewReviewPhoto, setPreviewReviewPhoto] = useState<string | null>(null);
   const [reviewStarFilter, setReviewStarFilter] = useState<'all' | 5 | 4 | 3 | 2 | 1>('all');
   const [reviewSearch, setReviewSearch] = useState('');
   const [subscriberSearch, setSubscriberSearch] = useState('');
@@ -612,6 +623,13 @@ export const AdminApp: React.FC = () => {
       () => {}
     );
 
+    const unsubQ = subscribeProductQuestions(
+      (list) => {
+        setFirestoreQuestions(list);
+      },
+      () => {}
+    );
+
     const unsubN = subscribeNewsletterSubscribers(
       (list) => {
         setNewsletterSubscribers(list);
@@ -641,6 +659,7 @@ export const AdminApp: React.FC = () => {
       unsubC();
       unsubB();
       unsubR();
+      unsubQ();
       unsubN();
       unsubS();
       unsubO();
@@ -1757,6 +1776,11 @@ export const AdminApp: React.FC = () => {
     return newsletterSubscribers.filter((s) => !q || s.email.toLowerCase().includes(q));
   }, [newsletterSubscribers, subscriberSearch]);
 
+  const unansweredQuestionsCount = useMemo(
+    () => firestoreQuestions.filter((q) => !q.answer?.trim()).length,
+    [firestoreQuestions]
+  );
+
   const orderStatusSummary = useMemo(() => {
     const initial = {
       pending: { count: 0, total: 0 },
@@ -2359,6 +2383,11 @@ export const AdminApp: React.FC = () => {
   };
 
   const handleRemoveProductImage = (indexToRemove: number) => {
+    setEditingImageIndex((current) => {
+      if (current === null) return null;
+      if (current === indexToRemove) return null;
+      return current > indexToRemove ? current - 1 : current;
+    });
     setProdDraftImages((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
@@ -2751,6 +2780,40 @@ export const AdminApp: React.FC = () => {
       showError(err?.message || 'Failed to delete review.');
     } finally {
       setDeletingReviewId(null);
+    }
+  };
+
+  const handleSaveQuestionAnswer = async (qItem: ProductQuestion) => {
+    const draft = (questionDrafts[qItem.id] ?? qItem.answer ?? '').trim();
+    if (!draft) {
+      showError('Please type an answer before saving.');
+      return;
+    }
+    setSavingQuestionId(qItem.id);
+    try {
+      await answerProductQuestion(qItem.id, draft, firestoreSettings.storeName || 'Aeri Store');
+      setQuestionDrafts((prev) => {
+        const next = { ...prev };
+        delete next[qItem.id];
+        return next;
+      });
+      showToast(`Reply saved for ${qItem.askerName}'s question.`);
+    } catch (err: any) {
+      showError(err?.message || 'Failed to save reply.');
+    } finally {
+      setSavingQuestionId(null);
+    }
+  };
+
+  const handleDeleteQuestion = async (qItem: ProductQuestion) => {
+    setDeletingQuestionId(qItem.id);
+    try {
+      await deleteProductQuestion(qItem.id);
+      showToast(`Deleted question by ${qItem.askerName}.`);
+    } catch (err: any) {
+      showError(err?.message || 'Failed to delete question.');
+    } finally {
+      setDeletingQuestionId(null);
     }
   };
 
@@ -6138,11 +6201,21 @@ export const AdminApp: React.FC = () => {
               {/* ==================== REVIEWS & NEWSLETTER SUBSCRIBERS ==================== */}
               {activeTab === 'reviews' && (
                 <div className="space-y-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
                     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
                       <p className="text-xs font-medium text-slate-500">Customer Reviews</p>
                       <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
                         {firestoreReviews.length}
+                      </p>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
+                      <p className="text-xs font-medium text-slate-500">Unanswered Q&amp;A</p>
+                      <p
+                        className={`text-2xl font-bold tabular-nums mt-1 ${
+                          unansweredQuestionsCount > 0 ? 'text-amber-600' : 'text-emerald-600'
+                        }`}
+                      >
+                        {unansweredQuestionsCount}
                       </p>
                     </div>
                     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
@@ -6174,6 +6247,29 @@ export const AdminApp: React.FC = () => {
                     >
                       <MessageSquare className="w-4 h-4" />
                       <span>Product Reviews ({firestoreReviews.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReviewsSubTab('questions')}
+                      className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition ${
+                        reviewsSubTab === 'questions'
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Customer Q&amp;A ({firestoreQuestions.length})</span>
+                      {unansweredQuestionsCount > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                            reviewsSubTab === 'questions'
+                              ? 'bg-white text-indigo-700'
+                              : 'bg-amber-500 text-white'
+                          }`}
+                        >
+                          {unansweredQuestionsCount}
+                        </span>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -6265,6 +6361,25 @@ export const AdminApp: React.FC = () => {
                                   <p className="text-xs text-slate-700 leading-relaxed">
                                     {rev.comment}
                                   </p>
+                                  {Array.isArray(rev.photos) && rev.photos.length > 0 && (
+                                    <div className="flex flex-wrap gap-2 pt-1.5">
+                                      {rev.photos.slice(0, 3).map((photoUrl, photoIdx) => (
+                                        <button
+                                          key={`${rev.id}_admin_photo_${photoIdx}`}
+                                          type="button"
+                                          onClick={() => setPreviewReviewPhoto(photoUrl)}
+                                          className="w-14 h-14 rounded-xl overflow-hidden border border-slate-200 hover:border-indigo-400 bg-slate-100 transition shrink-0"
+                                          aria-label={`Preview review photo ${photoIdx + 1}`}
+                                        >
+                                          <MediaImg
+                                            src={photoUrl}
+                                            alt={`Review photo by ${rev.reviewerName}`}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
                                 <button
                                   type="button"
@@ -6280,6 +6395,102 @@ export const AdminApp: React.FC = () => {
                             );
                           })}
                         </div>
+                      )}
+                    </div>
+                  ) : reviewsSubTab === 'questions' ? (
+                    <div className="space-y-3">
+                      {firestoreQuestions.length === 0 ? (
+                        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
+                          <MessageCircle className="w-9 h-9 text-slate-300 mx-auto mb-2" />
+                          <p className="text-sm font-bold text-slate-900">
+                            No customer questions yet
+                          </p>
+                          <p className="text-xs text-slate-500 mt-1">
+                            Shopper questions asked inside product views will appear here so you can reply.
+                          </p>
+                        </div>
+                      ) : (
+                        firestoreQuestions.map((qItem) => {
+                          const productObj = firestoreProducts.find((p) => p.id === qItem.productId);
+                          const draftValue = questionDrafts[qItem.id] ?? qItem.answer ?? '';
+                          const isAnswered = Boolean(qItem.answer?.trim());
+                          return (
+                            <div
+                              key={qItem.id}
+                              className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3"
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="font-bold text-slate-900">
+                                      {qItem.askerName}
+                                    </span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        isAnswered
+                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                      }`}
+                                    >
+                                      {isAnswered ? 'Answered' : 'Needs Reply'}
+                                    </span>
+                                    <span className="text-slate-400 tabular-nums">
+                                      {new Date(qItem.createdAt).toLocaleDateString()}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs font-semibold text-indigo-600">
+                                    Product: {productObj ? productObj.name : qItem.productId}
+                                  </p>
+                                  <p className="text-xs font-semibold text-slate-800 leading-relaxed">
+                                    Q: {qItem.question}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={deletingQuestionId === qItem.id}
+                                  onClick={() => void handleDeleteQuestion(qItem)}
+                                  className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 text-rose-600 hover:bg-rose-50 hover:border-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 self-start"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete</span>
+                                </button>
+                              </div>
+
+                              <div className="space-y-2">
+                                <textarea
+                                  rows={2}
+                                  maxLength={1000}
+                                  value={draftValue}
+                                  onChange={(e) =>
+                                    setQuestionDrafts((prev) => ({
+                                      ...prev,
+                                      [qItem.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Type official store reply..."
+                                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 resize-y"
+                                />
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    disabled={savingQuestionId === qItem.id}
+                                    onClick={() => void handleSaveQuestionAnswer(qItem)}
+                                    className="min-h-[36px] px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                                  >
+                                    <Save className="w-3.5 h-3.5" />
+                                    <span>
+                                      {savingQuestionId === qItem.id
+                                        ? 'Saving...'
+                                        : isAnswered
+                                        ? 'Update Answer'
+                                        : 'Save Answer'}
+                                    </span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
                       )}
                     </div>
                   ) : (
@@ -6344,6 +6555,31 @@ export const AdminApp: React.FC = () => {
                           ))}
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {previewReviewPhoto && (
+                    <div
+                      onClick={() => setPreviewReviewPhoto(null)}
+                      className="fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-4"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Review photo preview"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreviewReviewPhoto(null)}
+                        aria-label="Close review photo"
+                        className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                      <MediaImg
+                        src={previewReviewPhoto}
+                        alt="Customer review photo enlarged"
+                        onClick={(e) => e.stopPropagation()}
+                        className="max-w-full max-h-[85vh] rounded-2xl shadow-2xl object-contain bg-white"
+                      />
                     </div>
                   )}
                 </div>
@@ -7095,7 +7331,10 @@ export const AdminApp: React.FC = () => {
               </h2>
               <button
                 type="button"
-                onClick={() => setIsProductModalOpen(false)}
+                onClick={() => {
+                  setEditingImageIndex(null);
+                  setIsProductModalOpen(false);
+                }}
                 className="min-h-[40px] min-w-[40px] rounded-xl text-slate-500 hover:bg-slate-100 flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
@@ -7103,56 +7342,6 @@ export const AdminApp: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveProduct} className="space-y-4">
-              <AiProductEditorPanel
-                key={editingProduct?.id || editingDraft?.id || 'new-product'}
-                currentValues={{
-                  name: prodName,
-                  description: prodDescription,
-                  size: prodSize,
-                  variants: prodVariantsInput,
-                  category: prodCategory,
-                  brand: prodBrand,
-                  specs: prodSpecsRows,
-                }}
-                price={prodPrice}
-                oldPrice={prodOldPrice}
-                sku={prodSku}
-                availableCategories={Array.from(
-                  new Set([
-                    ...firestoreCategories.map((c) => c.name),
-                    ...STARTER_CATEGORIES.map((c) => c.name),
-                    ...(prodCategory ? [prodCategory] : []),
-                  ])
-                )}
-                availableBrands={availableBrands.map((b) => b.name)}
-                mainImage={prodDraftImages[0]}
-                isOnline={isOnline}
-                getIdToken={async () =>
-                  auth.currentUser ? auth.currentUser.getIdToken() : null
-                }
-                onApply={(patch: Partial<ProductAiEditableFields>) => {
-                  if (patch.name !== undefined) setProdName(patch.name);
-                  if (patch.description !== undefined) setProdDescription(patch.description);
-                  if (patch.size !== undefined) setProdSize(patch.size);
-                  if (patch.variants !== undefined) setProdVariantsInput(patch.variants);
-                  if (patch.category !== undefined) setProdCategory(patch.category);
-                  if (patch.brand !== undefined) {
-                    setIsAddingNewBrand(false);
-                    setProdBrand(patch.brand);
-                  }
-                  if (patch.specs !== undefined) setProdSpecsRows(patch.specs);
-                }}
-                onUndo={(snapshot: ProductAiEditableFields) => {
-                  setProdName(snapshot.name);
-                  setProdDescription(snapshot.description);
-                  setProdSize(snapshot.size);
-                  setProdVariantsInput(snapshot.variants);
-                  setProdCategory(snapshot.category);
-                  setIsAddingNewBrand(false);
-                  setProdBrand(snapshot.brand);
-                  setProdSpecsRows(snapshot.specs);
-                }}
-              />
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -7473,14 +7662,26 @@ export const AdminApp: React.FC = () => {
                             </button>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveProductImage(idx)}
-                            className="px-2 py-1 rounded-md text-[11px] font-semibold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1 transition"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Remove</span>
-                          </button>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingImageIndex(idx)}
+                              title="Free Photo Editor (background, light, crop)"
+                              className="px-2 py-1 rounded-md text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 inline-flex items-center gap-1 transition"
+                            >
+                              <Sparkles className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveProductImage(idx)}
+                              title="Remove photo"
+                              className="p-1 rounded-md text-rose-600 hover:bg-rose-50 inline-flex items-center transition"
+                              aria-label="Remove photo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -7496,7 +7697,7 @@ export const AdminApp: React.FC = () => {
                       Click &quot;Add Images&quot; to select 1 or more photos (works offline too)
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      Auto-compressed to max 800px JPG (&le;200KB) &middot; Queued sequential upload
+                      Auto-compressed to max 800px JPG (&le;200KB) &middot; Free photo editor included
                     </p>
                   </button>
                 )}
@@ -7638,7 +7839,10 @@ export const AdminApp: React.FC = () => {
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsProductModalOpen(false)}
+                  onClick={() => {
+                    setEditingImageIndex(null);
+                    setIsProductModalOpen(false);
+                  }}
                   className="min-h-[44px] px-4 border border-slate-300 text-slate-700 text-sm font-semibold rounded-xl hover:bg-slate-50 transition"
                 >
                   Cancel
@@ -7673,6 +7877,40 @@ export const AdminApp: React.FC = () => {
           </div>
         </div>
       )}
+
+      {isProductModalOpen &&
+        editingImageIndex !== null &&
+        prodDraftImages[editingImageIndex] && (
+          <ProductPhotoEditorModal
+            imageItem={prodDraftImages[editingImageIndex]}
+            imageIndex={editingImageIndex}
+            onClose={() => setEditingImageIndex(null)}
+            onSave={(updated) => {
+              const targetIdx = editingImageIndex;
+              setProdDraftImages((prev) =>
+                prev.map((item, idx) => {
+                  if (idx !== targetIdx) return item;
+                  const baseName = (item.name || 'product_photo').replace(/\.[^.]+$/, '');
+                  return {
+                    ...item,
+                    name: `${baseName}.jpg`,
+                    mimeType: 'image/jpeg',
+                    blob: updated.blob,
+                    thumbnailDataUrl: updated.thumbnailDataUrl,
+                    sizeBytes: updated.sizeBytes,
+                    width: updated.width,
+                    height: updated.height,
+                    remoteUrl: undefined,
+                    progress: 0,
+                    status: 'pending',
+                    error: undefined,
+                  };
+                })
+              );
+              setEditingImageIndex(null);
+            }}
+          />
+        )}
 
       <PrintableOrderSummary
         order={printableOrder}

@@ -133,14 +133,50 @@ service cloud.firestore {
 
     function isValidReview(data) {
       return data.keys().hasAll(['id', 'productId', 'reviewerName', 'rating', 'comment', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'productId', 'reviewerName', 'rating', 'comment', 'userId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'productId', 'reviewerName', 'rating', 'comment', 'photos', 'userId', 'createdAt']) &&
         isValidId(data.id) &&
         isValidId(data.productId) &&
         data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 80 &&
         data.rating is int && data.rating >= 1 && data.rating <= 5 &&
         data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 1000 &&
+        (!('photos' in data) || (
+          data.photos is list &&
+          data.photos.size() <= 3 &&
+          (data.photos.size() == 0 || (
+            data.photos[0] is string &&
+            data.photos[0].size() >= 1 &&
+            data.photos[0].size() <= 2000
+          ))
+        )) &&
         (!('userId' in data) || (data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)) &&
         data.createdAt is timestamp;
+    }
+
+    function isValidReviewMedia(data) {
+      return data.keys().hasAll(['id', 'productId', 'mimeType', 'data', 'sizeBytes', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'productId', 'mimeType', 'data', 'sizeBytes', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.id.matches('^revmedia_[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.productId) &&
+        data.mimeType == 'image/jpeg' &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 250000 &&
+        data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 180000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidQuestion(data) {
+      return data.keys().hasAll(['id', 'productId', 'askerName', 'question', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'productId', 'askerName', 'question', 'answer', 'answeredBy', 'answeredAt', 'userId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.productId) &&
+        data.askerName is string && data.askerName.size() >= 1 && data.askerName.size() <= 80 &&
+        data.question is string && data.question.size() >= 3 && data.question.size() <= 500 &&
+        (!('answer' in data) || (data.answer is string && data.answer.size() <= 1000)) &&
+        (!('answeredBy' in data) || (data.answeredBy is string && data.answeredBy.size() <= 80)) &&
+        (!('answeredAt' in data) || data.answeredAt is timestamp) &&
+        (!('userId' in data) || (data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     function isValidNewsletterSubscriber(data) {
@@ -449,6 +485,47 @@ service cloud.firestore {
         );
       allow update: if false;
       allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    // Isolated Customer Review Photo Assets (Public Create w/ strict size cap, Admin Delete)
+    match /reviewMedia/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isAdmin();
+      allow create: if isValidId(mediaId) &&
+        isValidReviewMedia(incoming()) &&
+        incoming().id == mediaId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
+    // Public Product Q&A (Customers Ask, Admin Answers/Deletes)
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId);
+      allow list: if true;
+      allow create: if isValidId(questionId) &&
+        isValidQuestion(incoming()) &&
+        incoming().id == questionId &&
+        !('answer' in incoming()) &&
+        !('answeredBy' in incoming()) &&
+        !('answeredAt' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (!('userId' in incoming()) && !isSignedIn()) ||
+          (incoming().userId == 'guest' && !isSignedIn()) ||
+          (isSignedIn() && incoming().userId == request.auth.uid)
+        );
+      allow update: if isValidId(questionId) &&
+        isAdmin() &&
+        isValidQuestion(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().productId == existing().productId &&
+        incoming().askerName == existing().askerName &&
+        incoming().question == existing().question &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'answeredBy', 'answeredAt', 'updatedAt']);
+      allow delete: if isValidId(questionId) && isAdmin();
     }
 
     // Newsletter Subscribers (Customer Write-Only Signup, Strict Admin PII Isolation)

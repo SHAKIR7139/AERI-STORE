@@ -101,9 +101,10 @@ export default async function handler(
 
   try {
     const { projectId, databaseId } = loadFirebaseConfig();
+    const collectionName = id.startsWith('revmedia_') ? 'reviewMedia' : 'media';
     const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       projectId
-    )}/databases/${encodeURIComponent(databaseId)}/documents/media/${encodeURIComponent(id)}`;
+    )}/databases/${encodeURIComponent(databaseId)}/documents/${collectionName}/${encodeURIComponent(id)}`;
 
     const upstream = await fetch(firestoreUrl, {
       headers: { Accept: 'application/json' },

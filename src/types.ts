@@ -31,8 +31,22 @@ export interface ProductReview {
   reviewerName: string;
   rating: number;
   comment: string;
+  photos?: string[];
   userId?: string;
   createdAt: string;
+}
+
+export interface ProductQuestion {
+  id: string;
+  productId: string;
+  askerName: string;
+  question: string;
+  answer?: string;
+  answeredBy?: string;
+  answeredAt?: string;
+  userId?: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface NewsletterSubscriber {

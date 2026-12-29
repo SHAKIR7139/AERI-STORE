@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Product, ProductReview } from '../types';
 import { lockBodyScroll } from '../utils/scrollLock';
 import { MediaImg } from './MediaImg';
-import { X, Star, Package, AlertCircle, Send } from 'lucide-react';
+import { X, Star, Package, AlertCircle, Send, Camera, Trash2, Loader2 } from 'lucide-react';
+import { uploadReviewPhoto } from '../services/storeService';
 
 interface WriteReviewModalProps {
   isOpen: boolean;
@@ -15,6 +16,7 @@ interface WriteReviewModalProps {
     reviewerName: string;
     rating: number;
     comment: string;
+    photos?: string[];
   }) => Promise<ProductReview>;
   onSuccess?: (review: ProductReview) => void;
 }
@@ -50,8 +52,14 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
   const [reviewerName, setReviewerName] = useState<string>(defaultReviewerName);
   const [comment, setComment] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [uploadStatus, setUploadStatus] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState<boolean>(false);
+  const [selectedPhotos, setSelectedPhotos] = useState<
+    Array<{ file: File; previewUrl: string }>
+  >([]);
+  const selectedPhotosRef = useRef(selectedPhotos);
+  selectedPhotosRef.current = selectedPhotos;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -60,9 +68,20 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
     setReviewerName(defaultReviewerName || '');
     setComment('');
     setSubmitting(false);
+    setUploadStatus('');
     setError(null);
     setImgFailed(false);
+    setSelectedPhotos((prev) => {
+      prev.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      return [];
+    });
   }, [isOpen, product?.id, defaultReviewerName]);
+
+  useEffect(() => {
+    return () => {
+      selectedPhotosRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,11 +129,19 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
     setError(null);
 
     try {
+      const uploadedPhotoUrls: string[] = [];
+      for (let i = 0; i < selectedPhotos.length; i += 1) {
+        setUploadStatus(`Uploading photo ${i + 1} of ${selectedPhotos.length}...`);
+        const url = await uploadReviewPhoto(selectedPhotos[i].file, product.id);
+        uploadedPhotoUrls.push(url);
+      }
+      setUploadStatus('Publishing review...');
       const created = await onSubmit({
         productId: product.id,
         reviewerName: cleanName,
         rating,
         comment: cleanComment,
+        ...(uploadedPhotoUrls.length > 0 ? { photos: uploadedPhotoUrls } : {}),
       });
       onSuccess?.(created);
       onClose();
@@ -136,7 +163,44 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
       setError(friendly);
     } finally {
       setSubmitting(false);
+      setUploadStatus('');
     }
+  };
+
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files: File[] = e.target.files ? Array.from<File>(e.target.files) : [];
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const validFiles = files.filter((f) => f.type.startsWith('image/'));
+    if (validFiles.length === 0) {
+      setError('Please select valid photo files (JPG, PNG, or WebP).');
+      return;
+    }
+
+    const remaining = Math.max(0, 3 - selectedPhotosRef.current.length);
+    if (remaining === 0) {
+      setError('You can attach up to 3 photos per review.');
+      return;
+    }
+
+    setError(null);
+    const nextAdded = validFiles.slice(0, remaining).map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setSelectedPhotos((prev) => {
+      const next = [...prev, ...nextAdded].slice(0, 3);
+      return next;
+    });
+  };
+
+  const handleRemovePhoto = (index: number) => {
+    setSelectedPhotos((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, idx) => idx !== index);
+    });
   };
 
   return createPortal(
@@ -316,6 +380,59 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
             />
           </div>
 
+          {/* Optional Review Photos (up to 3) */}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-xs font-bold text-slate-800">
+                Add Photos <span className="text-slate-400 font-medium">(Optional)</span>
+              </span>
+              <span className="text-[11px] text-slate-400 font-medium tabular-nums">
+                {selectedPhotos.length}/3
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {selectedPhotos.map((item, idx) => (
+                <div
+                  key={item.previewUrl}
+                  className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 bg-slate-50"
+                >
+                  <img
+                    src={item.previewUrl}
+                    alt={`Review attachment ${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleRemovePhoto(idx)}
+                    aria-label={`Remove photo ${idx + 1}`}
+                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 text-white flex items-center justify-center hover:bg-rose-600 transition"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+
+              {selectedPhotos.length < 3 && (
+                <label className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/40 text-slate-500 hover:text-indigo-600 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition">
+                  <Camera className="w-4 h-4" />
+                  <span className="text-[10px] font-bold">Photo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={submitting}
+                    onChange={handlePhotoSelect}
+                    className="sr-only"
+                  />
+                </label>
+              )}
+            </div>
+            <p className="text-[10px] text-slate-400 mt-1">
+              Auto-compressed for fast upload &middot; Max 3 photos
+            </p>
+          </div>
+
           {/* Footer Actions */}
           <div className="pt-2 flex items-center justify-end gap-2.5">
             <button
@@ -331,8 +448,12 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
               disabled={submitting}
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 transition shadow-sm"
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>{submitting ? 'Submitting...' : 'Submit Review'}</span>
+              {submitting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              <span>{submitting ? uploadStatus || 'Submitting...' : 'Submit Review'}</span>
             </button>
           </div>
         </form>

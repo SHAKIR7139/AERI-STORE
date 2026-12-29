@@ -380,7 +380,7 @@ async function buildDynamicSitemapEntries(): Promise<SitemapEntry[]> {
     const canonicalSlug = buildProductSlug(name || storedSlug, brandName, id);
     if (canonicalSlug) {
       addEntry({
-        loc: `${SITE_ORIGIN}/?product=${encodeURIComponent(canonicalSlug)}`,
+        loc: `${SITE_ORIGIN}/product/${encodeURIComponent(canonicalSlug)}`,
         lastmod,
         changefreq: 'weekly',
         priority: '0.8',
