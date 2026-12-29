@@ -262,8 +262,18 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isCompareOpen, setIsCompareOpen] = useState<boolean>(false);
   const [compareNotice, setCompareNotice] = useState<string | null>(null);
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('aeri_recently_viewed_v1');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const compareNoticeTimeoutRef = useRef<number | null>(null);
+  const modalScrollRef = useRef<HTMLDivElement | null>(null);
   const deepLinkedHandledRef = useRef<boolean>(false);
   const seoProductOpenRef = useRef<boolean>(false);
 
@@ -272,6 +282,18 @@ export const Storefront: React.FC<StorefrontProps> = ({
     setModalQuantity(1);
     setActiveImageIndex(0);
     setReviewStarFilter(null);
+    setRecentlyViewedIds((prev) => {
+      const next = [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 8);
+      try {
+        localStorage.setItem('aeri_recently_viewed_v1', JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+    requestAnimationFrame(() => {
+      modalScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
     if (typeof window !== 'undefined') {
       const canonicalSlug = buildProductSlug(product.name, product.brand, product.id);
       window.history.replaceState(null, '', `/product/${encodeURIComponent(canonicalSlug)}`);
@@ -1386,6 +1408,69 @@ export const Storefront: React.FC<StorefrontProps> = ({
         )}
       </main>
 
+      {/* Recently Viewed Products */}
+      {!isSearching &&
+        (() => {
+          const recentlyViewedProducts = recentlyViewedIds
+            .map((id) => visibleProducts.find((p) => p.id === id))
+            .filter((p): p is Product => Boolean(p));
+          if (recentlyViewedProducts.length === 0) return null;
+          return (
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+              <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                      Recently Viewed
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecentlyViewedIds([]);
+                      try {
+                        localStorage.removeItem('aeri_recently_viewed_v1');
+                      } catch {
+                        // Ignore storage errors
+                      }
+                    }}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 transition"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="flex items-stretch gap-3 overflow-x-auto pb-1 scrollbar-none">
+                  {recentlyViewedProducts.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => openProductModal(item)}
+                      className="w-40 sm:w-44 shrink-0 text-left bg-slate-50 hover:bg-indigo-50/40 border border-slate-200 hover:border-indigo-300 rounded-2xl p-2.5 flex flex-col gap-2 transition"
+                    >
+                      <div className="aspect-square w-full rounded-xl bg-white border border-slate-200/80 overflow-hidden">
+                        <ProductImageBox
+                          src={item.images?.[0] || item.image}
+                          alt={item.name}
+                          outOfStock={item.stock <= 0}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 line-clamp-2 leading-snug">
+                          {item.name}
+                        </p>
+                        <p className="text-xs font-black text-indigo-600 tabular-nums mt-1">
+                          {formatCurrency(item.price)}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          );
+        })()}
+
       {/* Product Quick View Modal */}
       {activeSelectedProduct &&
         typeof document !== 'undefined' &&
@@ -1401,6 +1486,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
             className="z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           >
             <div
+              ref={modalScrollRef}
               data-modal-scrollable="true"
               onClick={(e) => e.stopPropagation()}
               onWheel={(e) => e.stopPropagation()}

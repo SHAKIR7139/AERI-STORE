@@ -2,7 +2,7 @@
   "id": "/owner-portal",
   "name": "Aeri Store Owner App",
   "short_name": "Aeri Owner",
-  "description": "Manage Aeri Store products, AI editing, orders, categories, brands, and offline drafts from your phone.",
+  "description": "Manage Aeri Store products, photo editing, orders, categories, brands, and offline drafts from your phone.",
   "start_url": "/owner-portal",
   "scope": "/owner-portal",
   "display": "standalone",

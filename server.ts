@@ -1368,6 +1368,18 @@ async function startServer() {
       res.sendFile(path.resolve(process.cwd(), "public/owner-manifest.webmanifest"));
     });
 
+    app.get("/store-sw.js", (_req, res) => {
+      res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Service-Worker-Allowed", "/");
+      res.sendFile(path.resolve(process.cwd(), "public/store-sw.js"));
+    });
+
+    app.get("/store-manifest.webmanifest", (_req, res) => {
+      res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+      res.sendFile(path.resolve(process.cwd(), "public/store-manifest.webmanifest"));
+    });
+
     app.get(["/owner-portal", "/owner-portal/*", "/admin.html"], async (req, res, next) => {
       try {
         const adminHtmlPath = path.resolve(process.cwd(), "admin.html");

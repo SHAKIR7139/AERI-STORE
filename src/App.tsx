@@ -56,6 +56,7 @@ import { StorePoliciesPage, StoreInfoSection } from './components/StorePoliciesP
 import { FloatingWhatsAppButton } from './components/WhatsAppButton';
 import { BackToTopButton } from './components/BackToTopButton';
 import { AeriStoreLogo } from './components/AeriStoreLogo';
+import { StoreInstallButton } from './components/StoreInstallButton';
 import { CheckCircle2 } from 'lucide-react';
 
 const HASH_TO_POLICY: Record<string, StoreInfoSection> = {
@@ -1027,11 +1028,14 @@ function CustomerStorefrontApp() {
             </div>
           </div>
 
-          <div className="pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
+          <div className="pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
             <span>
               &copy; {new Date().getFullYear()} {settings.storeName}. All rights reserved.
             </span>
-            <span>{settings.businessAddress || 'Hyderabad, Sindh, Pakistan'}</span>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <StoreInstallButton />
+              <span>{settings.businessAddress || 'Hyderabad, Sindh, Pakistan'}</span>
+            </div>
           </div>
         </div>
       </footer>
