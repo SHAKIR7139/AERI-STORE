@@ -119,7 +119,31 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<ConfirmedOrderSummary | null>(null);
   const [receiptStatus, setReceiptStatus] = useState<string | null>(null);
+  const [loadedFromLastOrder, setLoadedFromLastOrder] = useState(false);
   const prefilledUidRef = useRef<string | null>(null);
+
+  // Auto-fill guest / repeat COD customer details saved on this device
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('aeri_last_checkout_customer_v1');
+      if (!raw) return;
+      const saved = JSON.parse(raw) as {
+        fullName?: string;
+        phone?: string;
+        address?: string;
+        city?: string;
+      };
+      if (saved && (saved.fullName || saved.phone || saved.address || saved.city)) {
+        setName((prev) => prev || saved.fullName || '');
+        setPhone((prev) => prev || saved.phone || '');
+        setAddress((prev) => prev || saved.address || '');
+        setCity((prev) => prev || saved.city || '');
+        setLoadedFromLastOrder(true);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, []);
 
   // Auto-fill signed-in user's saved profile details
   useEffect(() => {
@@ -426,6 +450,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         total: grandTotal,
         items: cartItems,
       });
+      try {
+        localStorage.setItem(
+          'aeri_last_checkout_customer_v1',
+          JSON.stringify({
+            fullName: cleanName,
+            phone: cleanPhone,
+            address: cleanAddress,
+            city: cleanCity,
+          })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
       openWhatsAppLink(whatsappUrl);
       setConfirmedOrder({ ...orderSummary, whatsappUrl });
       onOrderPlaced();
@@ -1033,11 +1070,36 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
             {/* Delivery Details & Payment Method (Bottom) */}
             <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-              <div className="pb-3 border-b border-slate-100">
-                <h2 className="text-base font-bold text-slate-900">Delivery Details</h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Fill in your shipping information and choose how you want to pay.
-                </p>
+              <div className="pb-3 border-b border-slate-100 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Delivery Details</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Fill in your shipping information and choose how you want to pay.
+                  </p>
+                </div>
+                {loadedFromLastOrder && (
+                  <div className="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold px-2.5 py-1 rounded-lg">
+                    <span>Saved from your last order</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setName('');
+                        setPhone('');
+                        setAddress('');
+                        setCity('');
+                        setLoadedFromLastOrder(false);
+                        try {
+                          localStorage.removeItem('aeri_last_checkout_customer_v1');
+                        } catch {
+                          // Ignore
+                        }
+                      }}
+                      className="text-rose-600 hover:underline font-bold"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
               </div>
 
               {formError && (

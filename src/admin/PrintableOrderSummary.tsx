@@ -44,6 +44,8 @@ export const PrintableOrderSummary: React.FC<PrintableOrderSummaryProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [downloadedNote, setDownloadedNote] = useState<string | null>(null);
+  const [printMode, setPrintMode] = useState<'slip' | 'label'>('slip');
 
   useEffect(() => {
     if (!order) return;
@@ -64,8 +66,6 @@ export const PrintableOrderSummary: React.FC<PrintableOrderSummaryProps> = ({
   const storeName = (settings.storeName || 'Aeri Store').replace(/Aeri\.Store/gi, 'Aeri Store');
   const supportPhone = settings.supportPhone || '03193976872';
   const businessAddress = settings.businessAddress || 'Hyderabad, Sindh, Pakistan';
-
-  const [downloadedNote, setDownloadedNote] = useState<string | null>(null);
 
   const buildReceiptData = () => ({
     storeName,
@@ -187,7 +187,36 @@ export const PrintableOrderSummary: React.FC<PrintableOrderSummaryProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Print layout"
+              className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/80 border border-slate-200"
+            >
+              <button
+                type="button"
+                onClick={() => setPrintMode('slip')}
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold transition ${
+                  printMode === 'slip'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Full Slip
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintMode('label')}
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold transition ${
+                  printMode === 'label'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Shipping Label
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={handleCopySummary}
@@ -246,6 +275,115 @@ export const PrintableOrderSummary: React.FC<PrintableOrderSummaryProps> = ({
           data-modal-scrollable="true"
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-8 space-y-6 bg-white text-slate-900 print:overflow-visible print:p-6"
         >
+          {printMode === 'label' ? (
+            <div className="max-w-[384px] mx-auto border-2 border-slate-900 rounded-xl p-5 space-y-4 bg-white text-slate-900 print:max-w-[4in] print:rounded-none print:border-2">
+              <div className="flex items-start justify-between gap-3 border-b-2 border-slate-900 pb-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                    FROM
+                  </p>
+                  <p className="text-sm font-black uppercase tracking-tight text-slate-900">
+                    {storeName}
+                  </p>
+                  <p className="text-[11px] text-slate-700 leading-snug">{businessAddress}</p>
+                  <p className="text-[11px] font-bold text-slate-900 tabular-nums mt-0.5">
+                    Tel: {supportPhone}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    ORDER #
+                  </p>
+                  <p className="text-xs font-mono font-black text-slate-900">{order.orderNumber}</p>
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    {new Date(order.createdAt).toLocaleDateString()}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1 border-b-2 border-slate-900 pb-3">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                  TO (DELIVER TO)
+                </p>
+                <p className="text-base font-black text-slate-900 leading-tight">
+                  {order.shippingAddress?.fullName || order.customerName}
+                </p>
+                <p className="text-sm font-extrabold text-slate-900 tabular-nums">
+                  {order.customerPhone}
+                </p>
+                <p className="text-xs font-semibold text-slate-800 leading-relaxed pt-0.5">
+                  {order.shippingAddress?.address}
+                </p>
+                {(order.shippingAddress?.city || order.shippingAddress?.state) && (
+                  <p className="text-sm font-black uppercase tracking-wide text-slate-900 pt-0.5">
+                    {[order.shippingAddress?.city, order.shippingAddress?.state]
+                      .filter(Boolean)
+                      .join(', ')}
+                    {order.shippingAddress?.zipCode ? ` ${order.shippingAddress.zipCode}` : ''}
+                  </p>
+                )}
+              </div>
+
+              <div
+                className={`border-2 border-slate-900 rounded-lg p-3 text-center ${
+                  order.paymentMethod === 'cod' && order.paymentStatus !== 'paid'
+                    ? 'bg-slate-900 text-white print:bg-white print:text-slate-900'
+                    : 'bg-emerald-50 text-emerald-950 border-emerald-700 print:bg-white print:text-slate-900 print:border-slate-900'
+                }`}
+              >
+                <p className="text-[10px] font-bold uppercase tracking-widest opacity-85">
+                  {order.paymentMethod === 'cod' && order.paymentStatus !== 'paid'
+                    ? 'COD — CASH TO COLLECT'
+                    : `PAID (${formatPaymentMethod(order.paymentMethod)})`}
+                </p>
+                <p className="text-2xl font-black tabular-nums tracking-tight mt-0.5">
+                  {order.paymentMethod === 'cod' && order.paymentStatus !== 'paid'
+                    ? formatCurrency(order.total)
+                    : 'PAID'}
+                </p>
+              </div>
+
+              {(order.courierName || order.trackingNumber) && (
+                <div className="flex items-center justify-between gap-2 text-[11px] border-b border-dashed border-slate-400 pb-2.5">
+                  <span className="font-bold text-slate-700">
+                    Courier: <strong className="text-slate-900">{order.courierName || '—'}</strong>
+                  </span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {order.trackingNumber || ''}
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between font-bold uppercase tracking-wider text-slate-500 text-[10px]">
+                  <span>Items Summary</span>
+                  <span className="tabular-nums">Total Qty: {totalUnits}</span>
+                </div>
+                <ul className="space-y-1 text-slate-800 font-semibold">
+                  {order.items.map((item, idx) => (
+                    <li key={idx} className="flex justify-between gap-2">
+                      <span className="truncate">
+                        {item.productName}
+                        {item.selectedVariant ? ` (${item.selectedVariant})` : ''}
+                      </span>
+                      <span className="font-black tabular-nums shrink-0">&times;{item.quantity}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {order.customerNotes && (
+                <p className="text-[10px] text-slate-700 border-t border-dashed border-slate-400 pt-2">
+                  <strong className="uppercase">Note:</strong> {order.customerNotes}
+                </p>
+              )}
+
+              <p className="text-[10px] text-center font-bold uppercase tracking-wider text-slate-500 border-t border-slate-200 pt-2">
+                Handle With Care &bull; Thank You For Shopping!
+              </p>
+            </div>
+          ) : (
+            <>
           {/* Store & Slip Header */}
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b-2 border-slate-900">
             <div>
@@ -475,6 +613,8 @@ export const PrintableOrderSummary: React.FC<PrintableOrderSummaryProps> = ({
             </span>
             <span>Printed on {new Date().toLocaleString()}</span>
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>,

@@ -200,7 +200,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'storeName', 'logo', 'storeTagline', 'supportPhone', 'supportEmail',
-          'businessAddress', 'shipping', 'payments', 'customBrands', 'hiddenBrands', 'promoCodes', 'updatedAt'
+          'businessAddress', 'shipping', 'payments', 'customBrands', 'hiddenBrands', 'promoCodes',
+          'announcementEnabled', 'announcementText', 'updatedAt'
         ]) &&
         data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 100 &&
         (!('logo' in data) || (data.logo is string && data.logo.size() <= 2000)) &&
@@ -225,6 +226,16 @@ service cloud.firestore {
           data.promoCodes.size() <= 20 &&
           (data.promoCodes.size() == 0 || data.promoCodes[0] is map)
         )) &&
+        (!('announcementEnabled' in data) || data.announcementEnabled is bool) &&
+        (!('announcementText' in data) || (data.announcementText is string && data.announcementText.size() <= 160)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProductCost(data) {
+      return data.keys().hasAll(['productId', 'costPrice', 'updatedAt']) &&
+        data.keys().hasOnly(['productId', 'costPrice', 'updatedAt']) &&
+        isValidId(data.productId) &&
+        data.costPrice is number && data.costPrice >= 0 &&
         data.updatedAt is timestamp;
     }
 
@@ -471,6 +482,17 @@ service cloud.firestore {
       allow delete: if isValidId(productId) && isAdmin();
     }
 
+    // Admin-Only Private Product Cost Prices (Never exposed to shoppers)
+    match /productCosts/{productId} {
+      allow get: if isValidId(productId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(productId) && isAdmin() &&
+        isValidProductCost(incoming()) &&
+        incoming().productId == productId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
     // Customer Product Reviews (Public Read & Customer Submission, Immutable to Clients, Admin Delete)
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId);
@@ -556,7 +578,8 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'storeName', 'logo', 'storeTagline', 'supportPhone', 'supportEmail',
-          'businessAddress', 'shipping', 'payments', 'customBrands', 'hiddenBrands', 'promoCodes', 'updatedAt'
+          'businessAddress', 'shipping', 'payments', 'customBrands', 'hiddenBrands', 'promoCodes',
+          'announcementEnabled', 'announcementText', 'updatedAt'
         ]);
       allow delete: if false;
     }

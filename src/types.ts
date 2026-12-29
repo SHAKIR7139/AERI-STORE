@@ -296,6 +296,8 @@ export interface StoreSettings {
   customBrands?: string[];
   hiddenBrands?: string[];
   promoCodes?: PromoCode[];
+  announcementEnabled?: boolean;
+  announcementText?: string;
   updatedAt?: string;
 }
 

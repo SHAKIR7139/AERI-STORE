@@ -471,6 +471,8 @@ export function subscribeStoreSettings(
                 active: p.active !== false,
               }))
           : [],
+        announcementEnabled: data.announcementEnabled === true,
+        announcementText: data.announcementText ? String(data.announcementText) : '',
         updatedAt: toIsoString(data.updatedAt),
       });
     },
@@ -1798,6 +1800,8 @@ export async function saveStoreSettings(settings: StoreSettings): Promise<void> 
         handlingNotes: clampStr(settings.payments.cod.handlingNotes, 300),
       },
     },
+    announcementEnabled: Boolean(settings.announcementEnabled),
+    announcementText: clampStr(settings.announcementText, 160),
     updatedAt: serverTimestamp(),
   };
 
@@ -2171,3 +2175,54 @@ export async function seedStarterCatalog(): Promise<void> {
     handleFirestoreError(err, OperationType.WRITE, 'products');
   }
 }
+
+export function subscribeProductCosts(
+  onData: (costsByProductId: Record<string, number>) => void
+): () => void {
+  const path = 'productCosts';
+  return resilientOnSnapshot<QuerySnapshot<DocumentData>>(
+    'Product costs',
+    (onNext, onErr) => onSnapshot(collection(db, path), onNext, onErr),
+    (snap) => {
+      const next: Record<string, number> = {};
+      snap.docs.forEach((docSnap) => {
+        const d = docSnap.data();
+        const cost = Number(d?.costPrice);
+        if (Number.isFinite(cost) && cost >= 0) {
+          next[docSnap.id] = cost;
+        }
+      });
+      onData(next);
+    },
+    () => {
+      onData({});
+    }
+  );
+}
+
+export async function saveProductCost(productId: string, costPrice: number): Promise<void> {
+  const safeId = clampStr(productId, 128).replace(/[\\/]/g, '').trim();
+  if (!safeId) return;
+  const numericCost = Math.max(0, Number(costPrice || 0));
+  const path = `productCosts/${safeId}`;
+  try {
+    await setDoc(doc(db, 'productCosts', safeId), {
+      productId: safeId,
+      costPrice: numericCost,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteProductCost(productId: string): Promise<void> {
+  const safeId = clampStr(productId, 128).replace(/[\\/]/g, '').trim();
+  if (!safeId) return;
+  try {
+    await deleteDoc(doc(db, 'productCosts', safeId));
+  } catch {
+    // Non-blocking cleanup
+  }
+}
+

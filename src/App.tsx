@@ -718,6 +718,15 @@ function CustomerStorefrontApp() {
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-900 antialiased selection:bg-indigo-500 selection:text-white flex flex-col justify-between overflow-x-clip">
       <div>
+        {settings.announcementEnabled && settings.announcementText?.trim() && (
+          <div
+            role="region"
+            aria-label="Store announcement"
+            className="bg-indigo-700 text-white text-[11px] sm:text-xs font-bold py-1.5 px-4 text-center leading-snug tracking-wide print:hidden"
+          >
+            {settings.announcementText.trim()}
+          </div>
+        )}
         <Navbar
           cartCount={totalCartCount}
           onOpenCart={() => setIsCartOpen(true)}

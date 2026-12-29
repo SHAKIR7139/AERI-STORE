@@ -46,6 +46,7 @@ import { CompareProductsModal } from './CompareProductsModal';
 import { ReviewRatingsChart } from './ReviewRatingsChart';
 import { WriteReviewModal } from './WriteReviewModal';
 import { submitProductReview, submitProductQuestion } from '../services/storeService';
+import { STARTER_PRODUCTS } from '../data/initialData';
 import heroBannerImg from '../assets/images/hero_aeri_appliances_v3_1796999098256.jpg';
 
 interface StorefrontProps {
@@ -183,16 +184,22 @@ const HoverZoomCardMedia: React.FC<{
       onPointerLeave={handlePointerLeave}
       className="relative aspect-4/3 bg-slate-100 overflow-hidden rounded-xl mb-3 sm:cursor-zoom-in"
     >
-      <ProductImageBox
-        src={src}
-        alt={alt}
-        outOfStock={outOfStock}
-        disableGroupScale
-        style={{
-          transform: isZoomed ? 'scale(1.85)' : 'scale(1)',
-          transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
-        }}
-      />
+      <div
+        className={`w-full h-full transition-transform duration-300 ease-out motion-reduce:transition-none ${
+          isZoomed ? 'scale-100' : 'group-hover:scale-105'
+        }`}
+      >
+        <ProductImageBox
+          src={src}
+          alt={alt}
+          outOfStock={outOfStock}
+          disableGroupScale
+          style={{
+            transform: isZoomed ? 'scale(1.85)' : 'scale(1)',
+            transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
+          }}
+        />
+      </div>
 
       {children}
 
@@ -262,6 +269,8 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [isCompareOpen, setIsCompareOpen] = useState<boolean>(false);
   const [compareNotice, setCompareNotice] = useState<string | null>(null);
+  const [sampleNotice, setSampleNotice] = useState<string | null>(null);
+  const sampleNoticeTimeoutRef = useRef<number | null>(null);
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('aeri_recently_viewed_v1');
@@ -1106,7 +1115,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 min-[460px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-5">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
@@ -1207,8 +1216,25 @@ export const Storefront: React.FC<StorefrontProps> = ({
             </div>
           </div>
         ) : (
-          /* Responsive Daraz-Style Product Grid (Mobile 360px 1-col -> 2-col -> 3-col -> 4-col Desktop) */
-          <div className="grid grid-cols-1 min-[460px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+          /* Responsive Daraz-Style Product Grid (Mobile 2-col -> 3-col -> 4-col Desktop) */
+          <>
+          {sampleNotice && (
+            <div
+              role="status"
+              className="mb-3 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs font-semibold text-amber-800 flex items-center justify-between gap-2"
+            >
+              <span>{sampleNotice}</span>
+              <button
+                type="button"
+                onClick={() => setSampleNotice(null)}
+                aria-label="Dismiss notice"
+                className="text-amber-700 hover:text-amber-900 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-5 items-stretch">
             {sortedProducts.map((product) => {
               const outOfStock = product.stock <= 0;
               const isCompared = compareIds.includes(product.id);
@@ -1217,7 +1243,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 <article
                   key={product.id}
                   onClick={() => openProductModal(product)}
-                  className="group bg-white rounded-2xl border border-slate-200 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition duration-200 flex flex-col justify-between cursor-pointer overflow-hidden p-3 box-border w-full"
+                  className="group bg-white rounded-2xl border border-slate-200 shadow-xs hover:border-indigo-200 hover:shadow-xl hover:shadow-slate-900/10 hover:-translate-y-1.5 hover:scale-[1.015] active:scale-[0.99] transition-all duration-300 ease-out will-change-transform motion-reduce:transition-none motion-reduce:hover:transform-none flex flex-col justify-between cursor-pointer overflow-hidden p-2 sm:p-3 box-border w-full h-full"
                 >
                   <div>
                     {/* Product Image (Hover-to-Zoom Inspection) */}
@@ -1240,14 +1266,14 @@ export const Storefront: React.FC<StorefrontProps> = ({
                               : `Save ${product.name} to wishlist`
                           }
                           title={isWishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
-                          className={`absolute top-2 left-2 z-20 w-8 h-8 rounded-full border shadow-xs flex items-center justify-center transition ${
+                          className={`absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-20 w-7 h-7 sm:w-8 sm:h-8 rounded-full border shadow-xs flex items-center justify-center transition ${
                             isWishlisted
                               ? 'bg-white border-rose-200 text-rose-500'
                               : 'bg-white/95 hover:bg-white border-slate-200 text-slate-600 hover:text-rose-500'
                           }`}
                         >
                           <Heart
-                            className={`w-4 h-4 ${
+                            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
                               isWishlisted ? 'fill-rose-500 text-rose-500' : ''
                             }`}
                           />
@@ -1264,7 +1290,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                             : `Add ${product.name} to comparison`
                         }
                         title={isCompared ? 'Remove from compare' : 'Compare product'}
-                        className={`absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border shadow-xs transition whitespace-nowrap ${
+                        className={`absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-20 inline-flex items-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-lg text-[11px] font-bold border shadow-xs transition whitespace-nowrap ${
                           isCompared
                             ? 'bg-indigo-600 border-indigo-600 text-white'
                             : 'bg-white/95 hover:bg-white border-slate-200 text-slate-700 hover:text-indigo-600'
@@ -1275,23 +1301,24 @@ export const Storefront: React.FC<StorefrontProps> = ({
                         ) : (
                           <Scale className="w-3 h-3 shrink-0" />
                         )}
-                        <span>{isCompared ? 'Comparing' : 'Compare'}</span>
+                        <span className="hidden sm:inline">{isCompared ? 'Comparing' : 'Compare'}</span>
                       </button>
 
-                      {!outOfStock && product.stock <= 3 && (
-                        <span className="absolute bottom-2 left-2 sm:group-hover:hidden z-20 bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs tabular-nums">
-                          Only {product.stock} left
+                      {!outOfStock && product.stock < 5 && (
+                        <span className="absolute bottom-1.5 left-1.5 sm:bottom-2 sm:left-2 sm:group-hover:hidden z-20 inline-flex items-center gap-1 bg-rose-600 text-white text-[9px] sm:text-[10px] font-extrabold px-1.5 sm:px-2 py-0.5 rounded-md shadow-sm tabular-nums">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse shrink-0" />
+                          <span>Only {product.stock} left!</span>
                         </span>
                       )}
                     </HoverZoomCardMedia>
 
                     {/* Product Info: Brand · Category · Rating, Name, Price, Stock */}
-                    <div className="pb-3">
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
+                    <div className="pb-2.5 sm:pb-3">
+                      <div className="flex items-center justify-between gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-slate-500 mb-1">
                         <span className="font-semibold text-indigo-600 truncate">
                           {product.category}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-amber-600 font-bold shrink-0 tabular-nums">
+                        <span className="inline-flex items-center gap-0.5 sm:gap-1 text-amber-600 font-bold shrink-0 tabular-nums">
                           <Star
                             className={`w-3 h-3 ${
                               product.reviewsCount > 0
@@ -1303,7 +1330,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                             {product.reviewsCount > 0 ? product.rating.toFixed(1) : '0.0'}
                           </span>
                           {product.reviewsCount > 0 && (
-                            <span className="text-slate-400 font-medium">
+                            <span className="hidden sm:inline text-slate-400 font-medium">
                               ({product.reviewsCount})
                             </span>
                           )}
@@ -1311,46 +1338,45 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       </div>
 
                       {product.brand && (
-                        <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 truncate mb-0.5">
+                        <p className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide text-slate-600 truncate mb-0.5">
                           {product.brand}
                         </p>
                       )}
 
-                      <h3 className="font-bold text-slate-900 text-xs sm:text-sm leading-snug line-clamp-2 min-h-[2.25rem] group-hover:text-indigo-600 transition">
+                      <h3 className="font-bold text-slate-900 text-[11px] sm:text-sm leading-snug line-clamp-2 min-h-[2rem] sm:min-h-[2.25rem] group-hover:text-indigo-600 transition">
                         {product.name}
                       </h3>
 
-                      <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
-                        <span className="text-sm sm:text-base font-black text-slate-900 tabular-nums">
+                      <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-1 sm:gap-1.5">
+                        <span className="text-xs sm:text-base font-black text-slate-900 tabular-nums">
                           {formatCurrency(product.price)}
                         </span>
                         {product.originalPrice && product.originalPrice > product.price && (
                           <>
-                            <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                            <span className="text-[10px] sm:text-[11px] text-slate-400 line-through tabular-nums">
                               {formatCurrency(product.originalPrice)}
                             </span>
-                            <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md tabular-nums">
+                            <span className="text-[9px] sm:text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1 sm:px-1.5 py-0.5 rounded-md tabular-nums">
                               Save {formatCurrency(product.originalPrice - product.price)}
                             </span>
                           </>
                         )}
                       </div>
 
-                      <p
-                        className={`text-[11px] font-semibold mt-1 tabular-nums ${
-                          outOfStock
-                            ? 'text-rose-600'
-                            : product.stock <= 3
-                            ? 'text-rose-600'
-                            : 'text-emerald-700'
-                        }`}
-                      >
-                        {outOfStock
-                          ? 'Out of Stock'
-                          : product.stock <= 3
-                          ? `Only ${product.stock} left in stock`
-                          : `In Stock (${product.stock})`}
-                      </p>
+                      {!outOfStock && product.stock < 5 ? (
+                        <div className="mt-1.5 inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 text-rose-700 text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-lg tabular-nums">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                          <span>Only {product.stock} left in stock!</span>
+                        </div>
+                      ) : (
+                        <p
+                          className={`text-[10px] sm:text-[11px] font-semibold mt-1 tabular-nums ${
+                            outOfStock ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {outOfStock ? 'Out of Stock' : `In Stock (${product.stock})`}
+                        </p>
+                      )}
 
                       {product.variants && product.variants.length > 0 && (
                         <p className="text-[10px] font-semibold text-indigo-600 mt-0.5 truncate">
@@ -1361,13 +1387,13 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     </div>
                   </div>
 
-                  {/* Action Buttons: Add to Cart + Buy Now (Equal width, contained inside card) */}
-                  <div className="pt-2.5 border-t border-slate-100 flex gap-2 w-full box-border">
+                  {/* Action Buttons: Add to Cart + Buy Now (Equal width, stacked neatly on narrow 2-col mobile) */}
+                  <div className="pt-2 sm:pt-2.5 border-t border-slate-100 flex flex-col min-[480px]:flex-row gap-1.5 sm:gap-2 w-full box-border mt-auto">
                     <button
                       type="button"
                       disabled={outOfStock}
                       onClick={(e) => handleQuickAdd(product, e)}
-                      className={`flex-1 min-w-0 overflow-hidden rounded-xl text-[13px] leading-none font-bold py-[10px] px-[6px] transition flex items-center justify-center gap-1 whitespace-nowrap ${
+                      className={`flex-1 min-w-0 overflow-hidden rounded-xl text-[11px] sm:text-[13px] leading-none font-bold py-[9px] sm:py-[10px] px-[6px] transition flex items-center justify-center gap-1 whitespace-nowrap ${
                         outOfStock
                           ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
                           : addedAnimationId === product.id
@@ -1379,12 +1405,12 @@ export const Storefront: React.FC<StorefrontProps> = ({
                         <span>Sold Out</span>
                       ) : addedAnimationId === product.id ? (
                         <>
-                          <Check className="w-3.5 h-3.5 shrink-0 hidden max-[459px]:inline-block xl:inline-block" />
+                          <Check className="w-3.5 h-3.5 shrink-0 xl:inline-block" />
                           <span>Added</span>
                         </>
                       ) : (
                         <>
-                          <ShoppingBag className="w-3.5 h-3.5 shrink-0 hidden max-[459px]:inline-block xl:inline-block" />
+                          <ShoppingBag className="w-3.5 h-3.5 shrink-0 hidden max-[479px]:inline-block xl:inline-block" />
                           <span>Add to Cart</span>
                         </>
                       )}
@@ -1394,9 +1420,9 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       <button
                         type="button"
                         onClick={(e) => handleQuickBuyNow(product, e)}
-                        className="flex-1 min-w-0 overflow-hidden rounded-xl text-[13px] leading-none font-bold py-[10px] px-[6px] bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center justify-center gap-1 whitespace-nowrap shadow-xs"
+                        className="flex-1 min-w-0 overflow-hidden rounded-xl text-[11px] sm:text-[13px] leading-none font-bold py-[9px] sm:py-[10px] px-[6px] bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center justify-center gap-1 whitespace-nowrap shadow-xs"
                       >
-                        <Zap className="w-3.5 h-3.5 shrink-0 hidden max-[459px]:inline-block xl:inline-block" />
+                        <Zap className="w-3.5 h-3.5 shrink-0 hidden max-[479px]:inline-block xl:inline-block" />
                         <span>Buy Now</span>
                       </button>
                     )}
@@ -1404,7 +1430,114 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 </article>
               );
             })}
+
+            {/* Show 1 clearly labeled Sample Preview card when only 1 real product is displayed */}
+            {sortedProducts.length === 1 &&
+              !isSearching &&
+              selectedCategory === 'all' &&
+              selectedBrand === 'all' &&
+              !onlyDeals &&
+              !onlyInStock &&
+              priceRange === 'all' &&
+              settings.shipping.hideSampleDemos !== true &&
+              (() => {
+                const sample =
+                  STARTER_PRODUCTS.find((sp) => sp.id !== sortedProducts[0].id) ||
+                  STARTER_PRODUCTS[0];
+                const triggerSampleNotice = (e?: React.MouseEvent) => {
+                  e?.stopPropagation();
+                  if (sampleNoticeTimeoutRef.current) {
+                    window.clearTimeout(sampleNoticeTimeoutRef.current);
+                  }
+                  setSampleNotice(
+                    'Yeh sirf sample product preview hai — Owner Portal se apna 2nd real product add karte hi yeh khud hat jayega.'
+                  );
+                  sampleNoticeTimeoutRef.current = window.setTimeout(() => {
+                    setSampleNotice(null);
+                  }, 4200);
+                };
+                return (
+                  <article
+                    key={`preview-${sample.id}`}
+                    onClick={triggerSampleNotice}
+                    className="group bg-white rounded-2xl border border-dashed border-amber-300 shadow-xs hover:border-amber-400 hover:shadow-xl hover:shadow-slate-900/10 hover:-translate-y-1.5 hover:scale-[1.015] active:scale-[0.99] transition-all duration-300 ease-out will-change-transform motion-reduce:transition-none motion-reduce:hover:transform-none flex flex-col justify-between cursor-pointer overflow-hidden p-2 sm:p-3 box-border w-full h-full"
+                  >
+                    <div>
+                      <HoverZoomCardMedia
+                        src={sample.images?.[0] || sample.image}
+                        alt={`${sample.name} (Sample)`}
+                      >
+                        <span className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-20 bg-amber-500 text-white text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md shadow-xs">
+                          Sample
+                        </span>
+                      </HoverZoomCardMedia>
+
+                      <div className="pb-2.5 sm:pb-3">
+                        <div className="flex items-center justify-between gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-slate-500 mb-1">
+                          <span className="font-semibold text-indigo-600 truncate">
+                            {sample.category}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 sm:gap-1 text-amber-600 font-bold shrink-0 tabular-nums">
+                            <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                            <span>{sample.rating.toFixed(1)}</span>
+                          </span>
+                        </div>
+
+                        {sample.brand && (
+                          <p className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide text-slate-600 truncate mb-0.5">
+                            {sample.brand}
+                          </p>
+                        )}
+
+                        <h3 className="font-bold text-slate-900 text-[11px] sm:text-sm leading-snug line-clamp-2 min-h-[2rem] sm:min-h-[2.25rem]">
+                          {sample.name}
+                        </h3>
+
+                        <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline gap-1 sm:gap-1.5">
+                          <span className="text-xs sm:text-base font-black text-slate-900 tabular-nums">
+                            {formatCurrency(sample.price)}
+                          </span>
+                          {sample.originalPrice && sample.originalPrice > sample.price && (
+                            <>
+                              <span className="text-[10px] sm:text-[11px] text-slate-400 line-through tabular-nums">
+                                {formatCurrency(sample.originalPrice)}
+                              </span>
+                              <span className="text-[9px] sm:text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1 sm:px-1.5 py-0.5 rounded-md tabular-nums">
+                                Save {formatCurrency(sample.originalPrice - sample.price)}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <p className="text-[10px] sm:text-[11px] font-semibold mt-1 text-amber-700">
+                          Sample Preview Item
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 sm:pt-2.5 border-t border-slate-100 flex flex-col min-[480px]:flex-row gap-1.5 sm:gap-2 w-full box-border mt-auto">
+                      <button
+                        type="button"
+                        onClick={triggerSampleNotice}
+                        className="flex-1 min-w-0 overflow-hidden rounded-xl text-[11px] sm:text-[13px] leading-none font-bold py-[9px] sm:py-[10px] px-[6px] bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition flex items-center justify-center gap-1 whitespace-nowrap"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 shrink-0 hidden max-[479px]:inline-block xl:inline-block" />
+                        <span>Add to Cart</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={triggerSampleNotice}
+                        className="flex-1 min-w-0 overflow-hidden rounded-xl text-[11px] sm:text-[13px] leading-none font-bold py-[9px] sm:py-[10px] px-[6px] bg-indigo-600 text-white hover:bg-indigo-700 transition flex items-center justify-center gap-1 whitespace-nowrap shadow-xs"
+                      >
+                        <Zap className="w-3.5 h-3.5 shrink-0 hidden max-[479px]:inline-block xl:inline-block" />
+                        <span>Buy Now</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })()}
           </div>
+          </>
         )}
       </main>
 
@@ -1446,7 +1579,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => openProductModal(item)}
-                      className="w-40 sm:w-44 shrink-0 text-left bg-slate-50 hover:bg-indigo-50/40 border border-slate-200 hover:border-indigo-300 rounded-2xl p-2.5 flex flex-col gap-2 transition"
+                      className="group w-40 sm:w-44 shrink-0 text-left bg-slate-50 hover:bg-white border border-slate-200 hover:border-indigo-300 hover:shadow-lg hover:shadow-slate-900/8 hover:-translate-y-1 hover:scale-[1.015] transition-all duration-300 ease-out motion-reduce:transition-none motion-reduce:hover:transform-none rounded-2xl p-2.5 flex flex-col gap-2"
                     >
                       <div className="aspect-square w-full rounded-xl bg-white border border-slate-200/80 overflow-hidden">
                         <ProductImageBox
@@ -1805,91 +1938,132 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   )}
                 </div>
 
-                {activeSelectedProduct.stock <= 0 ? (
-                  <div className="p-3 bg-slate-100 rounded-xl text-center text-xs font-bold text-slate-600">
-                    Currently Out of Stock
-                  </div>
-                ) : (
-                  <div className="space-y-3 pt-3 border-t border-slate-100">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <label className="text-xs font-bold text-slate-700">Quantity:</label>
-                        <div className="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-slate-50">
-                          <button
-                            type="button"
-                            onClick={() => setModalQuantity(Math.max(1, modalQuantity - 1))}
-                            className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 font-bold min-w-[36px] min-h-[36px]"
-                          >
-                            -
-                          </button>
-                          <span className="px-4 text-xs font-bold tabular-nums">{modalQuantity}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setModalQuantity(
-                                Math.min(activeSelectedProduct.stock, modalQuantity + 1)
-                              )
-                            }
-                            className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 font-bold min-w-[36px] min-h-[36px]"
-                          >
-                            +
-                          </button>
+                {(() => {
+                  const rawPhone = (settings.supportPhone || '03193976872').trim();
+                  const digits = rawPhone.replace(/\D/g, '');
+                  const waDigits = digits.startsWith('0')
+                    ? `92${digits.slice(1)}`
+                    : digits || '923193976872';
+                  const chosenVariant =
+                    activeSelectedProduct.variants && activeSelectedProduct.variants.length > 0
+                      ? selectedVariant || activeSelectedProduct.variants[0]
+                      : undefined;
+                  const waOrderMsg = encodeURIComponent(
+                    `Assalam-o-Alaikum, I want to order: ${activeSelectedProduct.name} (${formatCurrency(
+                      activeSelectedProduct.price
+                    )}) x${modalQuantity}${chosenVariant ? ` [${chosenVariant}]` : ''} — Total: ${formatCurrency(
+                      activeSelectedProduct.price * modalQuantity
+                    )}.`
+                  );
+                  const waRestockMsg = encodeURIComponent(
+                    `Assalam-o-Alaikum, please notify me when "${activeSelectedProduct.name}"${
+                      chosenVariant ? ` [${chosenVariant}]` : ''
+                    } is back in stock.`
+                  );
+
+                  if (activeSelectedProduct.stock <= 0) {
+                    return (
+                      <div className="space-y-2.5 pt-3 border-t border-slate-100">
+                        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-center text-xs font-bold text-rose-700">
+                          Currently Out of Stock
                         </div>
+                        <a
+                          href={`https://wa.me/${waDigits}?text=${waRestockMsg}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-sm"
+                        >
+                          <MessageCircle className="w-4 h-4 shrink-0" />
+                          <span>Notify Me on WhatsApp When Back in Stock</span>
+                        </a>
                       </div>
-                      <span className="text-[11px] text-slate-500 font-semibold tabular-nums">
-                        {activeSelectedProduct.stock} available
-                      </span>
-                    </div>
+                    );
+                  }
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const chosenVariant =
-                            activeSelectedProduct.variants && activeSelectedProduct.variants.length > 0
-                              ? selectedVariant || activeSelectedProduct.variants[0]
-                              : undefined;
-                          onAddToCart(activeSelectedProduct, modalQuantity, chosenVariant);
-                          setAddedAnimationId(activeSelectedProduct.id);
-                          setTimeout(() => setAddedAnimationId(null), 1500);
-                        }}
-                        className={`border font-bold py-3.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 ${
-                          addedAnimationId === activeSelectedProduct.id
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
-                            : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
-                        }`}
-                      >
-                        {addedAnimationId === activeSelectedProduct.id ? (
-                          <>
-                            <Check className="w-4 h-4" />
-                            <span>Added to Cart</span>
-                          </>
-                        ) : (
-                          <>
-                            <ShoppingBag className="w-4 h-4" />
-                            <span>Add to Cart</span>
-                          </>
-                        )}
-                      </button>
+                  return (
+                    <div className="space-y-3 pt-3 border-t border-slate-100">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <label className="text-xs font-bold text-slate-700">Quantity:</label>
+                          <div className="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-slate-50">
+                            <button
+                              type="button"
+                              onClick={() => setModalQuantity(Math.max(1, modalQuantity - 1))}
+                              className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 font-bold min-w-[36px] min-h-[36px]"
+                            >
+                              -
+                            </button>
+                            <span className="px-4 text-xs font-bold tabular-nums">{modalQuantity}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setModalQuantity(
+                                  Math.min(activeSelectedProduct.stock, modalQuantity + 1)
+                                )
+                              }
+                              className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 font-bold min-w-[36px] min-h-[36px]"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-slate-500 font-semibold tabular-nums">
+                          {activeSelectedProduct.stock} available
+                        </span>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const chosenVariant =
-                            activeSelectedProduct.variants && activeSelectedProduct.variants.length > 0
-                              ? selectedVariant || activeSelectedProduct.variants[0]
-                              : undefined;
-                          onBuyNow(activeSelectedProduct, modalQuantity, chosenVariant);
-                          closeProductModal();
-                        }}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/20"
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAddToCart(activeSelectedProduct, modalQuantity, chosenVariant);
+                            setAddedAnimationId(activeSelectedProduct.id);
+                            setTimeout(() => setAddedAnimationId(null), 1500);
+                          }}
+                          className={`border font-bold py-3.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 ${
+                            addedAnimationId === activeSelectedProduct.id
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                          }`}
+                        >
+                          {addedAnimationId === activeSelectedProduct.id ? (
+                            <>
+                              <Check className="w-4 h-4" />
+                              <span>Added to Cart</span>
+                            </>
+                          ) : (
+                            <>
+                              <ShoppingBag className="w-4 h-4" />
+                              <span>Add to Cart</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onBuyNow(activeSelectedProduct, modalQuantity, chosenVariant);
+                            closeProductModal();
+                          }}
+                          className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/20"
+                        >
+                          <Zap className="w-4 h-4" />
+                          <span>Buy Now</span>
+                        </button>
+                      </div>
+
+                      <a
+                        href={`https://wa.me/${waDigits}?text=${waOrderMsg}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-sm"
                       >
-                        <Zap className="w-4 h-4" />
-                        <span>Buy Now</span>
-                      </button>
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span>Order on WhatsApp</span>
+                      </a>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="pt-3 mt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -2334,12 +2508,16 @@ export const Storefront: React.FC<StorefrontProps> = ({
               const waDigits = digits.startsWith('0')
                 ? `92${digits.slice(1)}`
                 : digits || '923193976872';
-              const waMsg = encodeURIComponent(
-                `Assalam-o-Alaikum, I want to order: ${activeSelectedProduct.name} (${formatCurrency(
-                  activeSelectedProduct.price
-                )}) x${modalQuantity}${selectedVariant ? ` [${selectedVariant}]` : ''}.`
-              );
               const isOut = activeSelectedProduct.stock <= 0;
+              const waMsg = encodeURIComponent(
+                isOut
+                  ? `Assalam-o-Alaikum, please notify me when "${activeSelectedProduct.name}"${
+                      selectedVariant ? ` [${selectedVariant}]` : ''
+                    } is back in stock.`
+                  : `Assalam-o-Alaikum, I want to order: ${activeSelectedProduct.name} (${formatCurrency(
+                      activeSelectedProduct.price
+                    )}) x${modalQuantity}${selectedVariant ? ` [${selectedVariant}]` : ''}.`
+              );
               return (
                 <div className="md:hidden sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-3.5 py-2.5 flex items-center gap-2 shadow-[0_-6px_18px_rgba(15,23,42,0.08)]">
                   <div className="min-w-0 shrink-0 pr-1">
@@ -2354,11 +2532,11 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     href={`https://wa.me/${waDigits}?text=${waMsg}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Order via WhatsApp"
+                    aria-label={isOut ? 'Notify me on WhatsApp' : 'Order via WhatsApp'}
                     className="h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span>WhatsApp</span>
+                    <span>{isOut ? 'Notify Me' : 'WhatsApp'}</span>
                   </a>
                   <button
                     type="button"
