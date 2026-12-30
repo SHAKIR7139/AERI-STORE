@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   ShoppingBag,
   Search,
@@ -437,29 +438,52 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="hidden lg:inline">My Wishlist</span>
               {wishlistCount > 0 && (
                 <>
-                  <span className="lg:hidden absolute -top-1.5 -right-1.5 bg-rose-500 text-white font-black text-[10px] w-4 h-4 rounded-full flex items-center justify-center shadow-xs border border-white tabular-nums">
+                  <motion.span
+                    key={`wl-m-${wishlistCount}`}
+                    initial={{ scale: 0.5 }}
+                    animate={{ scale: 1 }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 18 }}
+                    className="lg:hidden absolute -top-1.5 -right-1.5 bg-rose-500 text-white font-black text-[10px] w-4 h-4 rounded-full flex items-center justify-center shadow-xs border border-white tabular-nums"
+                  >
                     {wishlistCount}
-                  </span>
-                  <span className="hidden lg:inline bg-rose-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-black tabular-nums">
+                  </motion.span>
+                  <motion.span
+                    key={`wl-d-${wishlistCount}`}
+                    initial={{ scale: 0.5 }}
+                    animate={{ scale: 1 }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 18 }}
+                    className="hidden lg:inline bg-rose-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-black tabular-nums"
+                  >
                     {wishlistCount}
-                  </span>
+                  </motion.span>
                 </>
               )}
             </button>
 
             {/* Cart Button */}
-            <button
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
               onClick={onOpenCart}
               className="relative p-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl transition flex items-center justify-center min-w-[38px] min-h-[38px] sm:min-w-[40px] sm:min-h-[40px] shrink-0"
               title="Shopping Cart"
             >
               <ShoppingBag className="w-4 h-4" />
-              {cartCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 bg-indigo-600 text-white font-black text-[10px] w-5 h-5 rounded-full flex items-center justify-center shadow-md border-2 border-white">
-                  {cartCount}
-                </span>
-              )}
-            </button>
+              <AnimatePresence>
+                {cartCount > 0 && (
+                  <motion.span
+                    key={`cart-badge-${cartCount}`}
+                    initial={{ scale: 0.4, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.4, opacity: 0 }}
+                    transition={{ type: 'spring', stiffness: 520, damping: 18 }}
+                    className="absolute -top-1.5 -right-1.5 bg-indigo-600 text-white font-black text-[10px] w-5 h-5 rounded-full flex items-center justify-center shadow-md border-2 border-white tabular-nums"
+                  >
+                    {cartCount}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </motion.button>
 
             {/* User Auth / Menu (Preserved Login System - Zero Owner/Admin Badges) */}
             {currentUser ? (

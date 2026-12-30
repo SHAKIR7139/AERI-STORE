@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { CartItem, PaymentMethod, PromoCode, StoreSettings, User } from '../types';
 import { FloatingLabelInput } from './FloatingLabelInput';
 import {
@@ -478,10 +479,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   if (confirmedOrder) {
     return (
       <div className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-xl mx-auto bg-white rounded-3xl p-6 sm:p-8 shadow-xl border border-slate-200 text-center">
-          <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
+        <motion.div
+          initial={{ opacity: 0, y: 20, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="max-w-xl mx-auto bg-white rounded-3xl p-6 sm:p-8 shadow-xl border border-slate-200 text-center"
+        >
+          <motion.div
+            initial={{ scale: 0, rotate: -20 }}
+            animate={{ scale: 1, rotate: 0 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 20, delay: 0.1 }}
+            className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4"
+          >
             <CheckCircle2 className="w-10 h-10" />
-          </div>
+          </motion.div>
 
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 mb-2">
             {confirmedOrder.paymentMethod === 'cod'
@@ -697,7 +708,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               Continue Shopping
             </button>
           </div>
-        </div>
+        </motion.div>
       </div>
     );
   }
@@ -870,7 +881,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         ) : (
           <form onSubmit={handleConfirmOrder} className="flex flex-col gap-6">
             {/* Order Summary (Top) */}
-            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs"
+            >
               <h2 className="text-base font-bold text-slate-900 mb-4 pb-3 border-b border-slate-100">
                 Order Summary ({cartItems.reduce((sum, i) => sum + i.quantity, 0)} items)
               </h2>
@@ -1066,10 +1082,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   .
                 </p>
               )}
-            </div>
+            </motion.div>
 
             {/* Delivery Details & Payment Method (Bottom) */}
-            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.42, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+              className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4"
+            >
               <div className="pb-3 border-b border-slate-100 flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Delivery Details</h2>
@@ -1241,13 +1262,25 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   })}
                 </div>
 
-                {renderPaymentAccountDetails()}
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={paymentMethod}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    {renderPaymentAccountDetails()}
+                  </motion.div>
+                </AnimatePresence>
               </div>
 
-              <button
+              <motion.button
                 type="submit"
+                whileHover={{ scale: 1.01, y: -1 }}
+                whileTap={{ scale: 0.98 }}
                 disabled={submitting}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold py-4 px-3 sm:px-6 rounded-2xl text-xs sm:text-sm transition flex items-center justify-center gap-1 sm:gap-2 shadow-lg shadow-indigo-600/25 active:scale-[0.99]"
+                className="btn-shimmer w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold py-4 px-3 sm:px-6 rounded-2xl text-xs sm:text-sm transition flex items-center justify-center gap-1 sm:gap-2 shadow-lg shadow-indigo-600/25"
               >
                 <MessageCircle className="w-4 h-4 shrink-0" />
                 <span className="text-center leading-tight">
@@ -1256,8 +1289,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     : `Confirm Order (${formatCurrency(grandTotal)})`}
                 </span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
-              </button>
-            </div>
+              </motion.button>
+            </motion.div>
           </form>
         )}
       </div>

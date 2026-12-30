@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { Product, ProductReview, ProductQuestion, Category, Brand, StoreSettings } from '../types';
 import {
   Star,
@@ -591,43 +592,70 @@ export const Storefront: React.FC<StorefrontProps> = ({
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-4">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           {/* Primary Hero Campaign Banner */}
-          <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch">
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+            className="lg:col-span-8 bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch"
+          >
             <div className="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between">
               <div>
-                <div className="mb-3">
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+                  className="mb-3"
+                >
                   <AeriStoreLogo
                     variant="home"
                     logoUrl={settings.logo}
                     storeName={settings.storeName}
                   />
-                </div>
-                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 leading-tight tracking-tight text-balance">
+                </motion.div>
+                <motion.h1
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 leading-tight tracking-tight text-balance"
+                >
                   Smart Tech &amp; <span className="text-indigo-600">Home Essentials</span>
-                </h1>
-                <p className="text-slate-500 text-xs sm:text-sm mt-3 leading-relaxed">
+                </motion.h1>
+                <motion.p
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="text-slate-500 text-xs sm:text-sm mt-3 leading-relaxed"
+                >
                   {settings.storeTagline}. Order directly online with fast Cash on Delivery across
                   your city.
-                </p>
+                </motion.p>
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center gap-3">
-                <button
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.48, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-6 flex flex-wrap items-center gap-3"
+              >
+                <motion.button
                   type="button"
+                  whileHover={{ scale: 1.03, y: -1 }}
+                  whileTap={{ scale: 0.96 }}
                   onClick={() => {
                     setSelectedCategory('all');
                     setSelectedBrand('all');
                     requestAnimationFrame(() => scrollToCatalog());
                   }}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-6 py-3.5 rounded-xl transition shadow-md shadow-indigo-600/20 flex items-center gap-2 whitespace-nowrap"
+                  className="btn-shimmer bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-6 py-3.5 rounded-xl transition-colors shadow-md shadow-indigo-600/20 flex items-center gap-2 whitespace-nowrap"
                 >
                   <span>Shop All Products</span>
                   <ArrowRight className="w-4 h-4" />
-                </button>
+                </motion.button>
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
                   <Truck className="w-4 h-4 text-indigo-600 shrink-0" />
                   <span>Cash on Delivery</span>
                 </div>
-              </div>
+              </motion.div>
             </div>
 
             <div className="md:col-span-6 relative aspect-[4/3] md:aspect-auto md:min-h-[260px] bg-indigo-50 overflow-hidden">
@@ -637,7 +665,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   alt="Aeri Store hair trimmers, electric shavers, straighteners, LED torches, and currency checkers"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgFailed(true)}
-                  className="w-full h-full object-cover object-center"
+                  className="w-full h-full object-cover object-center animate-hero-ken-burns"
                 />
               ) : (
                 <div className="w-full h-full bg-white flex items-center justify-center p-6 border-t md:border-t-0 md:border-l border-slate-100">
@@ -645,12 +673,18 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 </div>
               )}
             </div>
-          </div>
+          </motion.div>
 
           {/* Right Side Highlights: COD & Popular Pick */}
           <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
             {/* Popular Pick Card (Never Infinite Loading) */}
-            <div className="bg-white rounded-3xl border border-slate-200 p-5 flex flex-col justify-between shadow-xs">
+            <motion.div
+              initial={{ opacity: 0, x: 18 }}
+              animate={{ opacity: 1, x: 0 }}
+              whileHover={{ y: -3, transition: { duration: 0.2 } }}
+              transition={{ duration: 0.5, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="bg-white rounded-3xl border border-slate-200 p-5 flex flex-col justify-between shadow-xs hover:shadow-md transition-shadow"
+            >
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">
                   Popular Pick
@@ -715,10 +749,16 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   </div>
                 </div>
               )}
-            </div>
+            </motion.div>
 
             {/* Delivery & COD Promise Card */}
-            <div className="bg-indigo-600 rounded-3xl p-5 text-white flex flex-col justify-between shadow-xs">
+            <motion.div
+              initial={{ opacity: 0, x: 18 }}
+              animate={{ opacity: 1, x: 0 }}
+              whileHover={{ y: -3, transition: { duration: 0.2 } }}
+              transition={{ duration: 0.5, delay: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="bg-indigo-600 rounded-3xl p-5 text-white flex flex-col justify-between shadow-xs hover:shadow-md transition-shadow"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-100">
                   Cash on Delivery
@@ -763,7 +803,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   </div>
                 )}
               </div>
-            </div>
+            </motion.div>
           </div>
         </div>
       </section>
@@ -773,7 +813,13 @@ export const Storefront: React.FC<StorefrontProps> = ({
       {/* SECTION 2: SHOP BY BRANDS (COMPACT, JUST ABOVE CATEGORIES)        */}
       {/* ================================================================= */}
       {!isSearching && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-0 pb-4">
+        <motion.section
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-0 pb-4"
+        >
           <div className="bg-white rounded-3xl border border-slate-200 p-3 sm:p-3.5 shadow-xs">
             <div className="flex items-center justify-between gap-2 mb-2">
               <div className="flex items-center gap-2.5">
@@ -855,13 +901,17 @@ export const Storefront: React.FC<StorefrontProps> = ({
               })}
             </div>
           </div>
-        </section>
+        </motion.section>
       )}
 
       {/* ================================================================= */}
       {/* SECTION 3: DARAZ-STYLE CATEGORIES ROW                             */}
       {/* ================================================================= */}
-      <section
+      <motion.section
+        initial={{ opacity: 0, y: 18 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
         className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 ${
           isSearching ? 'pt-5' : 'pt-0'
         }`}
@@ -940,7 +990,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
             </div>
           )}
         </div>
-      </section>
+      </motion.section>
 
       {/* ================================================================= */}
       {/* SECTION 3: ALL PRODUCTS GRID                                      */}
@@ -1235,15 +1285,29 @@ export const Storefront: React.FC<StorefrontProps> = ({
             </div>
           )}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-5 items-stretch">
-            {sortedProducts.map((product) => {
+            {sortedProducts.map((product, idx) => {
               const outOfStock = product.stock <= 0;
               const isCompared = compareIds.includes(product.id);
               const isWishlisted = wishlistIds.includes(product.id);
               return (
-                <article
+                <motion.article
                   key={product.id}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.06 }}
+                  whileHover={{
+                    y: -6,
+                    scale: 1.015,
+                    transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+                  }}
+                  whileTap={{ scale: 0.985, transition: { duration: 0.1 } }}
+                  transition={{
+                    duration: 0.42,
+                    delay: Math.min(idx * 0.045, 0.36),
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
                   onClick={() => openProductModal(product)}
-                  className="group bg-white rounded-2xl border border-slate-200 shadow-xs hover:border-indigo-200 hover:shadow-xl hover:shadow-slate-900/10 hover:-translate-y-1.5 hover:scale-[1.015] active:scale-[0.99] transition-all duration-300 ease-out will-change-transform motion-reduce:transition-none motion-reduce:hover:transform-none flex flex-col justify-between cursor-pointer overflow-hidden p-2 sm:p-3 box-border w-full h-full"
+                  className="group bg-white rounded-2xl border border-slate-200 shadow-xs hover:border-indigo-200 hover:shadow-xl hover:shadow-slate-900/10 transition-colors transition-shadow duration-300 ease-out will-change-transform flex flex-col justify-between cursor-pointer overflow-hidden p-2 sm:p-3 box-border w-full h-full"
                 >
                   <div>
                     {/* Product Image (Hover-to-Zoom Inspection) */}
@@ -1427,7 +1491,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       </button>
                     )}
                   </div>
-                </article>
+                </motion.article>
               );
             })}
 
@@ -1457,10 +1521,20 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   }, 4200);
                 };
                 return (
-                  <article
+                  <motion.article
                     key={`preview-${sample.id}`}
+                    initial={{ opacity: 0, y: 20 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.06 }}
+                    whileHover={{
+                      y: -6,
+                      scale: 1.015,
+                      transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+                    }}
+                    whileTap={{ scale: 0.985, transition: { duration: 0.1 } }}
+                    transition={{ duration: 0.42, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
                     onClick={triggerSampleNotice}
-                    className="group bg-white rounded-2xl border border-dashed border-amber-300 shadow-xs hover:border-amber-400 hover:shadow-xl hover:shadow-slate-900/10 hover:-translate-y-1.5 hover:scale-[1.015] active:scale-[0.99] transition-all duration-300 ease-out will-change-transform motion-reduce:transition-none motion-reduce:hover:transform-none flex flex-col justify-between cursor-pointer overflow-hidden p-2 sm:p-3 box-border w-full h-full"
+                    className="group bg-white rounded-2xl border border-dashed border-amber-300 shadow-xs hover:border-amber-400 hover:shadow-xl hover:shadow-slate-900/10 transition-colors transition-shadow duration-300 ease-out will-change-transform flex flex-col justify-between cursor-pointer overflow-hidden p-2 sm:p-3 box-border w-full h-full"
                   >
                     <div>
                       <HoverZoomCardMedia
@@ -1533,7 +1607,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                         <span>Buy Now</span>
                       </button>
                     </div>
-                  </article>
+                  </motion.article>
                 );
               })()}
           </div>
@@ -1549,7 +1623,13 @@ export const Storefront: React.FC<StorefrontProps> = ({
             .filter((p): p is Product => Boolean(p));
           if (recentlyViewedProducts.length === 0) return null;
           return (
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+            <motion.section
+              initial={{ opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8"
+            >
               <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-xs">
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="flex items-center gap-2">
@@ -1600,15 +1680,21 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   ))}
                 </div>
               </div>
-            </section>
+            </motion.section>
           );
         })()}
 
       {/* Product Quick View Modal */}
-      {activeSelectedProduct &&
-        typeof document !== 'undefined' &&
+      {typeof document !== 'undefined' &&
         createPortal(
-          <div
+          <AnimatePresence>
+          {activeSelectedProduct && (
+          <motion.div
+            key="quick-view-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
             onClick={closeProductModal}
             style={{
               position: 'fixed',
@@ -1618,7 +1704,12 @@ export const Storefront: React.FC<StorefrontProps> = ({
             }}
             className="z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
           >
-            <div
+            <motion.div
+              key={`quick-view-${activeSelectedProduct.id}`}
+              initial={{ opacity: 0, scale: 0.94, y: 18 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
               ref={modalScrollRef}
               data-modal-scrollable="true"
               onClick={(e) => e.stopPropagation()}
@@ -2066,28 +2157,33 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 })()}
 
                 <div className="pt-3 mt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-nowrap items-center gap-1.5 w-full">
                     {onToggleWishlist && (
                       <button
                         type="button"
                         onClick={() => onToggleWishlist(activeSelectedProduct.id)}
                         aria-pressed={wishlistIds.includes(activeSelectedProduct.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                        title={
+                          wishlistIds.includes(activeSelectedProduct.id)
+                            ? 'Remove from Wishlist'
+                            : 'Save to Wishlist'
+                        }
+                        className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl text-[11px] font-bold border whitespace-nowrap transition ${
                           wishlistIds.includes(activeSelectedProduct.id)
                             ? 'bg-rose-50 border-rose-200 text-rose-600'
                             : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                         }`}
                       >
                         <Heart
-                          className={`w-3.5 h-3.5 ${
+                          className={`w-3.5 h-3.5 shrink-0 ${
                             wishlistIds.includes(activeSelectedProduct.id)
                               ? 'fill-rose-500 text-rose-500'
                               : ''
                           }`}
                         />
-                        <span>
+                        <span className="truncate">
                           {wishlistIds.includes(activeSelectedProduct.id)
-                            ? 'Wishlisted'
+                            ? 'Saved'
                             : 'Wishlist'}
                         </span>
                       </button>
@@ -2097,21 +2193,26 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       type="button"
                       onClick={() => handleToggleCompare(activeSelectedProduct)}
                       aria-pressed={compareIds.includes(activeSelectedProduct.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                      title={
+                        compareIds.includes(activeSelectedProduct.id)
+                          ? 'Selected for Compare'
+                          : 'Add to Compare'
+                      }
+                      className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl text-[11px] font-bold border whitespace-nowrap transition ${
                         compareIds.includes(activeSelectedProduct.id)
                           ? 'bg-indigo-600 border-indigo-600 text-white'
                           : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                       }`}
                     >
                       {compareIds.includes(activeSelectedProduct.id) ? (
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-3.5 h-3.5 shrink-0" />
                       ) : (
-                        <Scale className="w-3.5 h-3.5" />
+                        <Scale className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>
+                      <span className="truncate">
                         {compareIds.includes(activeSelectedProduct.id)
-                          ? 'Selected for Compare'
-                          : 'Add to Compare'}
+                          ? 'Added'
+                          : 'Compare'}
                       </span>
                     </button>
 
@@ -2130,18 +2231,19 @@ export const Storefront: React.FC<StorefrontProps> = ({
                         setShareCopied(true);
                         window.setTimeout(() => setShareCopied(false), 2000);
                       }}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                      title={shareCopied ? 'Link Copied' : 'Share Link'}
+                      className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl text-[11px] font-bold border whitespace-nowrap transition ${
                         shareCopied
                           ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                           : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                       }`}
                     >
                       {shareCopied ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       ) : (
-                        <Share2 className="w-3.5 h-3.5" />
+                        <Share2 className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>{shareCopied ? 'Link Copied' : 'Share Link'}</span>
+                      <span className="truncate">{shareCopied ? 'Copied' : 'Share'}</span>
                     </button>
                   </div>
 
@@ -2575,8 +2677,10 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 </div>
               );
             })()}
-          </div>
-        </div>,
+            </motion.div>
+          </motion.div>
+          )}
+          </AnimatePresence>,
         document.body
       )}
 

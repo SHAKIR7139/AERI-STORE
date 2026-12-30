@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db, OWNER_EMAIL } from './firebase';
@@ -716,17 +717,27 @@ function CustomerStorefrontApp() {
   }, []);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-slate-50 font-sans text-slate-900 antialiased selection:bg-indigo-500 selection:text-white flex flex-col justify-between overflow-x-clip">
       <div>
-        {settings.announcementEnabled && settings.announcementText?.trim() && (
-          <div
-            role="region"
-            aria-label="Store announcement"
-            className="bg-indigo-700 text-white text-[11px] sm:text-xs font-bold py-1.5 px-4 text-center leading-snug tracking-wide print:hidden"
-          >
-            {settings.announcementText.trim()}
-          </div>
-        )}
+        <AnimatePresence>
+          {settings.announcementEnabled && settings.announcementText?.trim() && (
+            <motion.div
+              key="announcement-bar"
+              role="region"
+              aria-label="Store announcement"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="bg-indigo-700 text-white text-[11px] sm:text-xs font-bold overflow-hidden print:hidden"
+            >
+              <div className="py-1.5 px-4 text-center leading-snug tracking-wide">
+                {settings.announcementText.trim()}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <Navbar
           cartCount={totalCartCount}
           onOpenCart={() => setIsCartOpen(true)}
@@ -763,53 +774,63 @@ function CustomerStorefrontApp() {
           onGoHome={goBackToStore}
         />
 
-        {currentView === 'checkout' ? (
-          <CheckoutPage
-            cartItems={cartItems}
-            settings={settings}
-            currentUser={currentUser}
-            onOrderPlaced={handleOrderPlaced}
-            onOrderCreated={handleOrderCreated}
-            onOpenMyOrders={() => setIsMyOrdersOpen(true)}
-            onOpenTrackOrder={() => setIsTrackOrderOpen(true)}
-            onBackToStore={goBackToStore}
-            onOpenPolicy={openPolicySection}
-          />
-        ) : currentView === 'policy' ? (
-          <StorePoliciesPage
-            activeSection={policySection}
-            onSelectSection={openPolicySection}
-            onBackToStore={goBackToStore}
-            settings={settings}
-          />
-        ) : (
-          <Storefront
-            products={products}
-            categories={categories}
-            brands={firestoreBrands}
-            reviews={reviews}
-            questions={questions}
-            currentUserName={currentUser?.name}
-            settings={settings}
-            loading={false}
-            categoriesLoading={false}
-            searchQuery={searchQuery}
-            onClearSearch={() => setSearchQuery('')}
-            selectedCategory={selectedCategory}
-            setSelectedCategory={setSelectedCategory}
-            selectedBrand={selectedBrand}
-            setSelectedBrand={setSelectedBrand}
-            onAddToCart={handleAddToCart}
-            onBuyNow={handleBuyNow}
-            onSubmitReview={submitProductReview}
-            onSubmitQuestion={submitProductQuestion}
-            onOpenPolicy={openPolicySection}
-            externalSelectedProduct={quickViewProduct}
-            onClearExternalSelectedProduct={() => setQuickViewProduct(null)}
-            wishlistIds={wishlistIds}
-            onToggleWishlist={handleToggleWishlist}
-          />
-        )}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={currentView === 'policy' ? `policy-${policySection}` : currentView}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {currentView === 'checkout' ? (
+              <CheckoutPage
+                cartItems={cartItems}
+                settings={settings}
+                currentUser={currentUser}
+                onOrderPlaced={handleOrderPlaced}
+                onOrderCreated={handleOrderCreated}
+                onOpenMyOrders={() => setIsMyOrdersOpen(true)}
+                onOpenTrackOrder={() => setIsTrackOrderOpen(true)}
+                onBackToStore={goBackToStore}
+                onOpenPolicy={openPolicySection}
+              />
+            ) : currentView === 'policy' ? (
+              <StorePoliciesPage
+                activeSection={policySection}
+                onSelectSection={openPolicySection}
+                onBackToStore={goBackToStore}
+                settings={settings}
+              />
+            ) : (
+              <Storefront
+                products={products}
+                categories={categories}
+                brands={firestoreBrands}
+                reviews={reviews}
+                questions={questions}
+                currentUserName={currentUser?.name}
+                settings={settings}
+                loading={false}
+                categoriesLoading={false}
+                searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery('')}
+                selectedCategory={selectedCategory}
+                setSelectedCategory={setSelectedCategory}
+                selectedBrand={selectedBrand}
+                setSelectedBrand={setSelectedBrand}
+                onAddToCart={handleAddToCart}
+                onBuyNow={handleBuyNow}
+                onSubmitReview={submitProductReview}
+                onSubmitQuestion={submitProductQuestion}
+                onOpenPolicy={openPolicySection}
+                externalSelectedProduct={quickViewProduct}
+                onClearExternalSelectedProduct={() => setQuickViewProduct(null)}
+                wishlistIds={wishlistIds}
+                onToggleWishlist={handleToggleWishlist}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       {/* Customer-Only Footer */}
@@ -1110,24 +1131,32 @@ function CustomerStorefrontApp() {
         }}
       />
 
-      {cartToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-20 sm:bottom-5 left-1/2 -translate-x-1/2 z-[60] pointer-events-none px-4 w-full max-w-sm flex justify-center"
-        >
-          <div className="bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-slate-700/80 flex items-center gap-2 text-xs font-bold">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="truncate">{cartToast}</span>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {cartToast && (
+          <motion.div
+            key={cartToast}
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 24, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            className="fixed bottom-20 sm:bottom-5 left-1/2 -translate-x-1/2 z-[60] pointer-events-none px-4 w-full max-w-sm flex justify-center"
+          >
+            <div className="bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-slate-700/80 flex items-center gap-2 text-xs font-bold">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="truncate">{cartToast}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="print:hidden">
         <BackToTopButton />
         <FloatingWhatsAppButton />
       </div>
     </div>
+    </MotionConfig>
   );
 }
 

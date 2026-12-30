@@ -27,9 +27,13 @@ export const FloatingWhatsAppButton: React.FC = () => {
       rel="noopener noreferrer"
       aria-label={`Chat on WhatsApp (${AERI_WHATSAPP_NUMBER})`}
       title={`Order on WhatsApp - ${AERI_WHATSAPP_NUMBER}`}
-      className="fixed bottom-[76px] right-5 z-[45] w-11 h-11 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white shadow-lg shadow-emerald-950/25 flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300 print:hidden"
+      className="fixed bottom-[76px] right-5 z-[45] w-11 h-11 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white shadow-lg shadow-emerald-950/25 flex items-center justify-center transition-transform duration-200 hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300 print:hidden"
     >
-      <WhatsAppLogo className="w-5 h-5" />
+      <span
+        aria-hidden="true"
+        className="absolute inset-0 rounded-full bg-[#25D366] animate-wa-ring pointer-events-none"
+      />
+      <WhatsAppLogo className="w-5 h-5 relative z-10" />
     </a>
   );
 };

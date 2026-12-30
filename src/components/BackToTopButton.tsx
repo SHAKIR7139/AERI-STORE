@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUp } from 'lucide-react';
 
 const BUTTON_SIZE = 36;
@@ -54,18 +55,25 @@ export const BackToTopButton: React.FC = () => {
     });
   };
 
-  if (!isVisible) return null;
-
   const dashOffset = CIRCUMFERENCE * (1 - scrollProgress);
 
   return (
-    <button
-      type="button"
-      onClick={handleScrollToTop}
-      aria-label="Back to top"
-      title="Back to top"
-      className="fixed bottom-[130px] right-6 z-[44] w-9 h-9 rounded-full bg-white hover:bg-indigo-50 text-indigo-600 shadow-lg shadow-slate-900/15 flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 print:hidden"
-    >
+    <AnimatePresence>
+      {isVisible && (
+        <motion.button
+          key="back-to-top-btn"
+          type="button"
+          initial={{ opacity: 0, scale: 0.6, y: 12 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.6, y: 12 }}
+          whileHover={{ scale: 1.08 }}
+          whileTap={{ scale: 0.92 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+          onClick={handleScrollToTop}
+          aria-label="Back to top"
+          title="Back to top"
+          className="fixed bottom-[130px] right-6 z-[44] w-9 h-9 rounded-full bg-white hover:bg-indigo-50 text-indigo-600 shadow-lg shadow-slate-900/15 flex items-center justify-center focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300 print:hidden"
+        >
       <svg
         width={BUTTON_SIZE}
         height={BUTTON_SIZE}
@@ -94,6 +102,8 @@ export const BackToTopButton: React.FC = () => {
         />
       </svg>
       <ArrowUp className="w-3.5 h-3.5 relative z-10" strokeWidth={2.5} />
-    </button>
+        </motion.button>
+      )}
+    </AnimatePresence>
   );
 };

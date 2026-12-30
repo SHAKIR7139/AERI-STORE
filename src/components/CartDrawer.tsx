@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { CartItem, Product, StoreSettings } from '../types';
 import { X, Trash2, ShoppingBag, ArrowRight, Truck, Package, Plus, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { formatCurrency } from '../utils/currency';
@@ -34,7 +35,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     return lockBodyScroll();
   }, [isOpen]);
 
-  if (!isOpen || typeof document === 'undefined') return null;
+  if (typeof document === 'undefined') return null;
 
   const baseShippingFee = settings.shipping.baseShippingFee;
   const freeShippingThreshold = settings.shipping.freeShippingThreshold;
@@ -60,26 +61,38 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   }
 
   return createPortal(
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        overflowY: 'auto',
-        overscrollBehavior: 'contain',
-      }}
-      className="z-50 bg-slate-900/60 backdrop-blur-xs flex justify-end"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        onWheel={(e) => e.stopPropagation()}
-        onTouchMove={(e) => e.stopPropagation()}
-        style={{
-          maxHeight: '100%',
-          overscrollBehavior: 'contain',
-        }}
-        className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col justify-between"
-      >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="cart-drawer-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22 }}
+          onClick={onClose}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+          }}
+          className="z-50 bg-slate-900/60 backdrop-blur-xs flex justify-end"
+        >
+          <motion.div
+            key="cart-drawer-panel"
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', stiffness: 360, damping: 36 }}
+            onClick={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            style={{
+              maxHeight: '100%',
+              overscrollBehavior: 'contain',
+            }}
+            className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col justify-between"
+          >
         {/* Header */}
         <div className="p-6 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
           <div className="flex items-center gap-3">
@@ -174,12 +187,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </button>
             </div>
           ) : (
-            cartItems.map((item) => {
+            <AnimatePresence initial={false}>
+            {cartItems.map((item) => {
               const itemKey = `${item.product.id}::${item.selectedVariant || ''}`;
               const totalQtyForProduct = qtyUsedByProduct.get(item.product.id) || item.quantity;
               return (
-                <div
+                <motion.div
                   key={itemKey}
+                  layout
+                  initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: 40, scale: 0.95 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                   className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl flex gap-4 items-center"
                 >
                   {item.product.image ? (
@@ -242,9 +261,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </button>
                     </div>
                   </div>
-                </div>
+                </motion.div>
               );
-            })
+            })}
+            </AnimatePresence>
           )}
 
           {/* Bundle / Upsell Recommendations */}
@@ -373,8 +393,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </div>
           </div>
         )}
-      </div>
-    </div>,
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 };
