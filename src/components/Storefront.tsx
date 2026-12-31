@@ -46,6 +46,7 @@ import { AeriStoreLogo } from './AeriStoreLogo';
 import { CompareProductsModal } from './CompareProductsModal';
 import { ReviewRatingsChart } from './ReviewRatingsChart';
 import { WriteReviewModal } from './WriteReviewModal';
+import { ImageZoomLightbox } from './ImageZoomLightbox';
 import { submitProductReview, submitProductQuestion } from '../services/storeService';
 import { STARTER_PRODUCTS } from '../data/initialData';
 import heroBannerImg from '../assets/images/hero_aeri_appliances_v3_1796999098256.jpg';
@@ -102,9 +103,18 @@ const ProductImageBox: React.FC<{
   alt: string;
   outOfStock?: boolean;
   className?: string;
+  objectFitClass?: string;
   disableGroupScale?: boolean;
   style?: React.CSSProperties;
-}> = ({ src, alt, outOfStock, className = '', disableGroupScale = false, style }) => {
+}> = ({
+  src,
+  alt,
+  outOfStock,
+  className = '',
+  objectFitClass = 'object-cover',
+  disableGroupScale = false,
+  style,
+}) => {
   const [failed, setFailed] = useState(false);
 
   if (!src || !isSafeImageUrl(src) || failed) {
@@ -127,7 +137,7 @@ const ProductImageBox: React.FC<{
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       style={style}
-      className={`w-full h-full object-cover ${
+      className={`w-full h-full ${objectFitClass} ${
         disableGroupScale
           ? 'transition-transform duration-150 ease-out will-change-transform'
           : 'group-hover:scale-105 transition duration-500'
@@ -262,6 +272,17 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
   const [reviewStarFilter, setReviewStarFilter] = useState<number | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
+  const [zoomGallery, setZoomGallery] = useState<{
+    images: string[];
+    index: number;
+    alt: string;
+  } | null>(null);
+  const [modalHoverZoom, setModalHoverZoom] = useState(false);
+  const [modalZoomOrigin, setModalZoomOrigin] = useState<{ x: number; y: number }>({
+    x: 50,
+    y: 50,
+  });
+  const modalImgBoxRef = useRef<HTMLDivElement | null>(null);
   const [qaName, setQaName] = useState<string>(currentUserName || '');
   const [qaText, setQaText] = useState<string>('');
   const [qaSubmitting, setQaSubmitting] = useState<boolean>(false);
@@ -292,6 +313,8 @@ export const Storefront: React.FC<StorefrontProps> = ({
     setModalQuantity(1);
     setActiveImageIndex(0);
     setReviewStarFilter(null);
+    setModalHoverZoom(false);
+    setZoomGallery(null);
     setRecentlyViewedIds((prev) => {
       const next = [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 8);
       try {
@@ -303,6 +326,9 @@ export const Storefront: React.FC<StorefrontProps> = ({
     });
     requestAnimationFrame(() => {
       modalScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      modalScrollRef.current
+        ?.querySelector<HTMLElement>('[data-modal-right-scroll="true"]')
+        ?.scrollTo({ top: 0, behavior: 'smooth' });
     });
     if (typeof window !== 'undefined') {
       const canonicalSlug = buildProductSlug(product.name, product.brand, product.id);
@@ -313,19 +339,12 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const closeProductModal = () => {
     setSelectedProduct(null);
     setLightboxPhoto(null);
+    setZoomGallery(null);
+    setModalHoverZoom(false);
     if (typeof window !== 'undefined' && /^\/product\//i.test(window.location.pathname)) {
       window.history.replaceState(null, '', '/');
     }
   };
-
-  useEffect(() => {
-    if (!lightboxPhoto) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxPhoto(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxPhoto]);
 
   useEffect(() => {
     if (!externalSelectedProduct) return;
@@ -1716,23 +1735,21 @@ export const Storefront: React.FC<StorefrontProps> = ({
               onWheel={(e) => e.stopPropagation()}
               onTouchMove={(e) => e.stopPropagation()}
               style={{
-                maxHeight: '90vh',
-                overflowY: 'auto',
                 overscrollBehavior: 'contain',
                 WebkitOverflowScrolling: 'touch',
               }}
-              className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl relative border border-slate-100 my-auto"
+              className="bg-white rounded-3xl max-w-2xl md:max-w-4xl w-full h-[90vh] md:h-[88vh] md:max-h-[760px] overflow-hidden flex flex-col shadow-2xl relative border border-slate-100 my-auto"
             >
             <button
               type="button"
               onClick={closeProductModal}
               aria-label="Close product view"
-              className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition shadow-xs"
+              className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 w-9 h-9 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition shadow-xs"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <div className="grid grid-cols-1 md:grid-cols-2">
+            <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
               {(() => {
                 const modalImages =
                   activeSelectedProduct.images && activeSelectedProduct.images.length > 0
@@ -1748,8 +1765,43 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 const hasMultiple = modalImages.length > 1;
 
                 return (
-                  <div className="bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col overflow-hidden md:rounded-tl-3xl">
+                  <div className="bg-white border-b md:border-b-0 md:border-r border-slate-200 flex flex-col justify-center overflow-hidden shrink-0 md:w-[44%] md:h-full">
                     <div
+                      ref={modalImgBoxRef}
+                      onPointerEnter={(e) => {
+                        if (e.pointerType === 'touch') return;
+                        if ((e.target as HTMLElement)?.closest('button')) return;
+                        const rect = modalImgBoxRef.current?.getBoundingClientRect();
+                        if (!rect || rect.width <= 0 || rect.height <= 0) return;
+                        const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+                        const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+                        setModalZoomOrigin({ x, y });
+                        setModalHoverZoom(true);
+                      }}
+                      onPointerMove={(e) => {
+                        if (e.pointerType === 'touch') return;
+                        if ((e.target as HTMLElement)?.closest('button')) {
+                          if (modalHoverZoom) setModalHoverZoom(false);
+                          return;
+                        }
+                        const rect = modalImgBoxRef.current?.getBoundingClientRect();
+                        if (!rect || rect.width <= 0 || rect.height <= 0) return;
+                        const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+                        const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+                        setModalZoomOrigin({ x, y });
+                        if (!modalHoverZoom) setModalHoverZoom(true);
+                      }}
+                      onPointerLeave={() => setModalHoverZoom(false)}
+                      onClick={(e) => {
+                        if ((e.target as HTMLElement)?.closest('button')) return;
+                        if (!mainSrc) return;
+                        setModalHoverZoom(false);
+                        setZoomGallery({
+                          images: modalImages.length > 0 ? modalImages : [mainSrc],
+                          index: safeIdx,
+                          alt: activeSelectedProduct.name,
+                        });
+                      }}
                       onTouchStart={(e) => {
                         const t = e.touches[0];
                         touchStartRef.current = { x: t.clientX, y: t.clientY };
@@ -1770,9 +1822,39 @@ export const Storefront: React.FC<StorefrontProps> = ({
                           }
                         }
                       }}
-                      className="aspect-square bg-white relative w-full overflow-hidden select-none"
+                      className="h-[28vh] min-h-[175px] max-h-[245px] md:h-auto md:min-h-0 md:max-h-[calc(100%-78px)] md:aspect-square w-full bg-white relative overflow-hidden select-none cursor-zoom-in"
                     >
-                      <ProductImageBox src={mainSrc} alt={activeSelectedProduct.name} />
+                      <ProductImageBox
+                        src={mainSrc}
+                        alt={activeSelectedProduct.name}
+                        objectFitClass="object-contain md:object-cover"
+                        disableGroupScale
+                        style={{
+                          transform: modalHoverZoom ? 'scale(2)' : 'scale(1)',
+                          transformOrigin: `${modalZoomOrigin.x}% ${modalZoomOrigin.y}%`,
+                        }}
+                      />
+
+                      {mainSrc && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setModalHoverZoom(false);
+                            setZoomGallery({
+                              images: modalImages.length > 0 ? modalImages : [mainSrc],
+                              index: safeIdx,
+                              alt: activeSelectedProduct.name,
+                            });
+                          }}
+                          aria-label="Zoom product image"
+                          title="Tap or click to zoom"
+                          className="absolute bottom-2.5 left-2.5 z-10 inline-flex items-center gap-1 bg-slate-900/70 hover:bg-slate-900/85 text-white text-[11px] font-bold px-2.5 py-1 rounded-full shadow-xs transition cursor-pointer"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          <span>Zoom</span>
+                        </button>
+                      )}
 
                       {hasMultiple && (
                         <>
@@ -1806,7 +1888,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     </div>
 
                     {modalImages.length > 0 && (
-                      <div className="flex items-center gap-2 p-2.5 bg-white border-t border-slate-200 overflow-x-auto">
+                      <div className="shrink-0 flex items-center gap-1.5 sm:gap-2 p-2 md:p-2.5 bg-white border-t border-slate-200 overflow-x-auto">
                         {modalImages.map((imgUrl, idx) => {
                           const isActiveThumb = idx === safeIdx;
                           return (
@@ -1815,7 +1897,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                               type="button"
                               onClick={() => setActiveImageIndex(idx)}
                               aria-label={`View image ${idx + 1}`}
-                              className={`w-13 h-13 rounded-xl overflow-hidden border-2 shrink-0 bg-white transition ${
+                              className={`w-11 h-11 md:w-13 md:h-13 rounded-xl overflow-hidden border-2 shrink-0 bg-white transition ${
                                 isActiveThumb
                                   ? 'border-indigo-600 ring-2 ring-indigo-200'
                                   : 'border-slate-200 opacity-75 hover:opacity-100'
@@ -1833,77 +1915,17 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       </div>
                     )}
 
-                    <div className="p-3.5 sm:p-4 border-t border-slate-200/80 bg-slate-50 flex-1 flex flex-col gap-2.5">
-                      <div className="bg-white rounded-2xl border border-slate-200 p-3 space-y-2.5">
-                        <div className="flex items-start gap-2.5 text-[11px]">
-                          <Truck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-800 leading-tight">
-                              Delivery: {settings.shipping.estimatedDeliveryTime || 'Within 4 Days'}
-                            </p>
-                            <p className="text-slate-500 mt-0.5 leading-snug tabular-nums">
-                              {settings.shipping.baseShippingFee === 0
-                                ? 'Free delivery'
-                                : `Rs. ${Number(settings.shipping.baseShippingFee || 0).toLocaleString()} shipping`}
-                              {settings.shipping.freeShippingThreshold > 0
-                                ? ` · Free over ${formatCurrency(settings.shipping.freeShippingThreshold)}`
-                                : ''}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-start gap-2.5 text-[11px]">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-800 leading-tight">
-                              7-Day Checking Warranty
-                            </p>
-                            <p className="text-slate-500 mt-0.5 leading-snug">
-                              Replace or refund within 2 days if defective.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-start gap-2.5 text-[11px]">
-                          <ShoppingBag className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-800 leading-tight">
-                              Payment Options
-                            </p>
-                            <p className="text-slate-500 mt-0.5 leading-snug">
-                              {(() => {
-                                const methods: string[] = [];
-                                if (settings.payments?.cod?.enabled !== false) methods.push('Cash on Delivery');
-                                if (settings.payments?.easypaisa?.enabled) methods.push('EasyPaisa');
-                                if (settings.payments?.jazzcash?.enabled) methods.push('JazzCash');
-                                if (settings.payments?.bankTransfer?.enabled) {
-                                  methods.push(settings.payments.bankTransfer.bankName || 'Bank Transfer');
-                                }
-                                return methods.length > 0 ? methods.join(' · ') : 'Cash on Delivery';
-                              })()}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-start gap-2.5 text-[11px]">
-                          <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                          <div className="min-w-0">
-                            <p className="font-bold text-slate-800 leading-tight">
-                              Checked Before Dispatch
-                            </p>
-                            <p className="text-slate-500 mt-0.5 leading-snug">
-                              Packed in {settings.shipping.dispatchOriginCity || 'Hyderabad, Sindh'}
-                              {activeSelectedProduct.sku ? ` · SKU: ${activeSelectedProduct.sku}` : ''}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
                   </div>
                 );
               })()}
 
-              <div className="p-5 sm:p-6 flex flex-col justify-between">
+              <div
+                data-modal-right-scroll="true"
+                data-modal-scrollable="true"
+                className="flex-1 min-w-0 min-h-0 md:h-full overflow-y-auto overscroll-contain flex flex-col"
+                style={{ WebkitOverflowScrolling: 'touch' }}
+              >
+                <div className="p-5 sm:p-6 md:pr-14 flex flex-col">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 mb-2">
                     {activeSelectedProduct.brand && (() => {
@@ -2260,8 +2282,72 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     </button>
                   )}
                 </div>
+
+                <div className="mt-4 bg-slate-50 rounded-2xl border border-slate-200 p-3 space-y-2.5">
+                  <div className="flex items-start gap-2.5 text-[11px]">
+                    <Truck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800 leading-tight">
+                        Delivery: {settings.shipping.estimatedDeliveryTime || 'Within 4 Days'}
+                      </p>
+                      <p className="text-slate-500 mt-0.5 leading-snug tabular-nums">
+                        {settings.shipping.baseShippingFee === 0
+                          ? 'Free delivery'
+                          : `Rs. ${Number(settings.shipping.baseShippingFee || 0).toLocaleString()} shipping`}
+                        {settings.shipping.freeShippingThreshold > 0
+                          ? ` · Free over ${formatCurrency(settings.shipping.freeShippingThreshold)}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2.5 text-[11px]">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800 leading-tight">
+                        7-Day Checking Warranty
+                      </p>
+                      <p className="text-slate-500 mt-0.5 leading-snug">
+                        Replace or refund within 2 days if defective.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2.5 text-[11px]">
+                    <ShoppingBag className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800 leading-tight">
+                        Payment Options
+                      </p>
+                      <p className="text-slate-500 mt-0.5 leading-snug">
+                        {(() => {
+                          const methods: string[] = [];
+                          if (settings.payments?.cod?.enabled !== false) methods.push('Cash on Delivery');
+                          if (settings.payments?.easypaisa?.enabled) methods.push('EasyPaisa');
+                          if (settings.payments?.jazzcash?.enabled) methods.push('JazzCash');
+                          if (settings.payments?.bankTransfer?.enabled) {
+                            methods.push(settings.payments.bankTransfer.bankName || 'Bank Transfer');
+                          }
+                          return methods.length > 0 ? methods.join(' · ') : 'Cash on Delivery';
+                        })()}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2.5 text-[11px]">
+                    <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800 leading-tight">
+                        Checked Before Dispatch
+                      </p>
+                      <p className="text-slate-500 mt-0.5 leading-snug">
+                        Packed in {settings.shipping.dispatchOriginCity || 'Hyderabad, Sindh'}
+                        {activeSelectedProduct.sku ? ` · SKU: ${activeSelectedProduct.sku}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
 
             {/* Customer Reviews Section */}
             <div className="border-t border-slate-200 p-5 sm:p-6 bg-slate-50/70 space-y-5">
@@ -2602,6 +2688,8 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 );
               })()}
             </div>
+            </div>
+            </div>
 
             {/* Mobile Sticky Add to Cart + WhatsApp Order Bar */}
             {(() => {
@@ -2621,7 +2709,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     )}) x${modalQuantity}${selectedVariant ? ` [${selectedVariant}]` : ''}.`
               );
               return (
-                <div className="md:hidden sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-3.5 py-2.5 flex items-center gap-2 shadow-[0_-6px_18px_rgba(15,23,42,0.08)]">
+                <div className="md:hidden shrink-0 relative z-20 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-3.5 py-2.5 flex items-center gap-2 shadow-[0_-6px_18px_rgba(15,23,42,0.08)]">
                   <div className="min-w-0 shrink-0 pr-1">
                     <p className="text-[10px] font-semibold text-slate-500 leading-none">
                       Total
@@ -2684,34 +2772,23 @@ export const Storefront: React.FC<StorefrontProps> = ({
         document.body
       )}
 
-      {/* Review Photo Lightbox */}
-      {lightboxPhoto &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={() => setLightboxPhoto(null)}
-            className="fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-xs flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Customer review photo preview"
-          >
-            <button
-              type="button"
-              onClick={() => setLightboxPhoto(null)}
-              aria-label="Close photo preview"
-              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <MediaImg
-              src={lightboxPhoto}
-              alt="Customer review photo enlarged"
-              onClick={(e) => e.stopPropagation()}
-              className="max-w-full max-h-[85vh] rounded-2xl shadow-2xl object-contain bg-white"
-            />
-          </div>,
-          document.body
-        )}
+      {/* Fullscreen Zoomable Lightbox (Product Gallery & Review Photos) */}
+      {zoomGallery && (
+        <ImageZoomLightbox
+          images={zoomGallery.images}
+          initialIndex={zoomGallery.index}
+          alt={zoomGallery.alt}
+          onClose={() => setZoomGallery(null)}
+        />
+      )}
+
+      {lightboxPhoto && (
+        <ImageZoomLightbox
+          images={[lightboxPhoto]}
+          alt="Customer review photo"
+          onClose={() => setLightboxPhoto(null)}
+        />
+      )}
 
       {/* Floating Compare Tray */}
       {compareProducts.length > 0 &&

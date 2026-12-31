@@ -1,62 +1,76 @@
 let lockCount = 0;
 let savedScrollY = 0;
+let lastTouchX = 0;
 let lastTouchY = 0;
 
 function handleTouchStart(e: TouchEvent) {
   if (e.touches.length === 1) {
+    lastTouchX = e.touches[0].clientX;
     lastTouchY = e.touches[0].clientY;
   }
 }
 
+function isVerticallyScrollable(el: HTMLElement): boolean {
+  const style = window.getComputedStyle(el);
+  const oy = style.overflowY;
+  if (oy !== 'auto' && oy !== 'scroll' && oy !== 'overlay') return false;
+  return el.scrollHeight > el.clientHeight + 1;
+}
+
+function findScrollableForDelta(
+  target: HTMLElement | null,
+  deltaY: number
+): { canScroll: boolean; foundAny: boolean } {
+  let node: HTMLElement | null = target;
+  let foundAny = false;
+
+  while (node && node !== document.body) {
+    if (node.getAttribute?.('data-modal-scrollable') === 'true') {
+      foundAny = true;
+      if (isVerticallyScrollable(node)) {
+        const atTop = node.scrollTop <= 0 && deltaY < 0;
+        const atBottom =
+          node.scrollTop + node.clientHeight >= node.scrollHeight - 1 && deltaY > 0;
+        if (!atTop && !atBottom) {
+          return { canScroll: true, foundAny: true };
+        }
+      }
+    }
+    node = node.parentElement;
+  }
+
+  return { canScroll: false, foundAny };
+}
+
 function handleTouchMove(e: TouchEvent) {
   const target = e.target as HTMLElement | null;
-  const scrollable = target?.closest('[data-modal-scrollable="true"]') as HTMLElement | null;
-
-  if (!scrollable) {
-    if (e.cancelable) e.preventDefault();
-    return;
-  }
-
-  const canScroll = scrollable.scrollHeight > scrollable.clientHeight + 1;
-  if (!canScroll) {
-    if (e.cancelable) e.preventDefault();
-    return;
-  }
-
+  const currentX = e.touches[0]?.clientX ?? lastTouchX;
   const currentY = e.touches[0]?.clientY ?? lastTouchY;
-  const deltaY = currentY - lastTouchY;
+  const touchDeltaX = currentX - lastTouchX;
+  const touchDeltaY = currentY - lastTouchY;
+  lastTouchX = currentX;
   lastTouchY = currentY;
 
-  const atTop = scrollable.scrollTop <= 0 && deltaY > 0;
-  const atBottom =
-    scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1 && deltaY < 0;
+  // Allow horizontal touch gestures (image carousel swipe & thumbnail strips)
+  if (Math.abs(touchDeltaX) > Math.abs(touchDeltaY)) return;
 
-  if (atTop || atBottom) {
-    if (e.cancelable) e.preventDefault();
+  // Convert touch drag delta to scroll delta (dragging up scrolls down, positive scrollDelta)
+  const scrollDeltaY = -touchDeltaY;
+
+  const { canScroll } = findScrollableForDelta(target, scrollDeltaY);
+  if (!canScroll && e.cancelable) {
+    e.preventDefault();
   }
 }
 
 function handleWheel(e: WheelEvent) {
   const target = e.target as HTMLElement | null;
-  const scrollable = target?.closest('[data-modal-scrollable="true"]') as HTMLElement | null;
+  // Allow horizontal wheel scrolling (e.g. thumbnail strips) without blocking
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
 
-  if (!scrollable) {
-    if (e.cancelable) e.preventDefault();
-    return;
-  }
-
-  const canScroll = scrollable.scrollHeight > scrollable.clientHeight + 1;
-  if (!canScroll) {
-    if (e.cancelable) e.preventDefault();
-    return;
-  }
-
-  const atTop = scrollable.scrollTop <= 0 && e.deltaY < 0;
-  const atBottom =
-    scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1 && e.deltaY > 0;
-
-  if (atTop || atBottom) {
-    if (e.cancelable) e.preventDefault();
+  const { canScroll } = findScrollableForDelta(target, e.deltaY);
+  if (!canScroll && e.cancelable) {
+    e.preventDefault();
   }
 }
 
